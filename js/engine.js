@@ -24,7 +24,7 @@ const TILE_SLOTS=[8,12,16,20];   // foragers one tile can feed per day, by healt
 const DIST_LOSS=0.08;    // each tile beyond the first costs a forager 8% of its load (flight effort)
 const PA_RATE=0.5;       // % of a dead zone one pollinator restores per day
 const HEAL_RATE=0.003;   // daily chance per forager that its tile improves a stage
-const SPLIT_MINDIST=2,SPLIT_MAXDIST=4,SPLIT_SHARE=0.25,SPLIT_HONEY=0.25;
+const SPLIT_MINDIST=2,SPLIT_MAXDIST=4,SPLIT_SHARE=0.3,SPLIT_HONEY=0.3,SPLIT_COMB=0.3,SPLIT_LAST=110;   // last split day = start of the dry spell
 const FULL_AT=0.9;       // a hive is Full at 90% of its comb cap (B19)
 const REACH_AT=[80,180]; // bees for forage reach 2 and 3
 // ── THE HOME HIVE CAP (B21, B22) ──

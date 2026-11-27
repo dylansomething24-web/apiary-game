@@ -506,7 +506,8 @@ function canSplit(){
     if(!owns('split'))return{ok:false,reason:'Buy Splitting in Upgrades first'};
     if(G.hives.length>=homeCap())return{ok:false,reason:`The home yard holds ${homeCap()} hives. Make room for another in Upgrades`};
     if(!(G.boxes>0))return{ok:false,reason:G.shedFound?'No empty hive box left':'No empty hive box. There may be some in the old shed'};
-    if(G.season!=='Spring'&&G.season!=='Summer')return{ok:false,reason:'Colonies only split in spring and summer'};
+    if(G.season!=='Spring'&&G.season!=='Summer')return{ok:false,reason:'Colonies only split in spring and early summer'};
+    if(G.day>=SPLIT_LAST)return{ok:false,reason:'Too late in the year. A split made in the dry spell can\'t build up before winter. Wait for spring'};
     if(G.qless>0)return{ok:false,reason:'This hive has no laying queen right now'};
     if(hiveStrength(H())<FULL_AT)return{ok:false,reason:`The hive isn't Full yet (${Math.floor(hiveStrength(H())*100)}% of ${Math.round(FULL_AT*100)}%)`};
     return{ok:true};
@@ -534,7 +535,20 @@ function siteError(k){
 }
 function splitPlan(){
     const n=Math.floor(G.bees*SPLIT_SHARE);
-    return{n,honey:G.honey*SPLIT_HONEY,nectar:G.nectar*SPLIT_HONEY};
+    let live=0;for(const c of Object.values(G.comb))if(c.t==='b'&&!(c.d>0)&&c.a>=0)live++;
+    return{n,honey:G.honey*SPLIT_HONEY,nectar:G.nectar*SPLIT_HONEY,brood:Math.floor(live*SPLIT_SHARE)};
+}
+// the new hive's comb: a share of the parent's drawn cells, with SPLIT_SHARE of its brood moved across
+// (the oldest brood first, so the new hive gets bees hatching within days)
+function splitComb(parent,nBrood){
+    const want=Math.max(37,Math.round(Object.keys(parent.comb).length*SPLIT_COMB));
+    const keys=['0,0'];for(let R=1;keys.length<want&&R<=MAX_COMB_R;R++)ringCells(R).forEach(([q,r])=>{if(keys.length<want)keys.push(hkey(q,r));});
+    const src=Object.values(parent.comb).filter(c=>c.t==='b'&&!(c.d>0)&&c.a>=0).sort((a,b)=>b.a-a.a).slice(0,nBrood);
+    const nb=Math.max(src.length+6,Math.round((keys.length-1)*0.5));   // brood room for the queen, the rest is storage
+    const comb={'0,0':{t:'q',a:-1}};
+    keys.slice(1).forEach((k,i)=>{comb[k]=i<nb?{t:'b',a:i<src.length?src[i].a:-1}:{t:'s',a:-1};});
+    src.forEach(c=>{c.a=-1;});
+    return comb;
 }
 function doSplit(k){
     const c=canSplit();if(!c.ok){toast(c.reason,'warn');return false;}
@@ -544,6 +558,8 @@ function doSplit(k){
     const id=++G._hid;
     const nh=makeHive(t.q,t.r,nextHiveName(),id);
     nh.bees=plan.n;nh.honey=plan.honey;nh.nectar=plan.nectar;nh.qY=G.year;
+    // the split takes frames with it: drawn comb and a share of the parent's brood (playtest 2026-11-27)
+    nh.comb=splitComb(parent,plan.brood);nh.combLvl=parent.combLvl||0;
     nh.nurses=Math.max(2,Math.round(plan.n*.12));nh.processors=Math.max(1,Math.round(plan.n*.08));nh.builders=Math.max(1,Math.round(plan.n*.05));
     nh.qMode=owns('a_queen')?'auto':parent.qMode;nh.frad=plan.n>=REACH_AT[0]?2:1;
     nh.hist=[];histAdd(nh,`split from ${parent.name} with ${plan.n} bees.`);
