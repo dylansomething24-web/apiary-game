@@ -54,6 +54,11 @@ button:disabled{opacity:.35;}
 .a-ok{background:#101a12;color:var(--faint);font-style:italic;}
 .a-bad{background:#3a1410;color:#ffb0a4;}.a-warn{background:#33260c;color:#ffd890;}.a-info{background:#14241a;color:#b8d8b8;}
 
+#mapsel{display:flex;gap:6px;margin-top:6px;overflow-x:auto;scrollbar-width:none;}
+#mapsel button{flex:1 0 auto;min-height:34px;padding:4px 10px;background:#121c14;border:1px solid var(--line2);border-radius:8px;font:.85rem var(--serif);color:var(--muted);white-space:nowrap;position:relative;}
+#mapsel button small{font:600 .72rem var(--mono);color:var(--amber2);margin-left:6px;}
+#mapsel button.on{background:#1e3220;border-color:#5aa060;color:var(--text);}
+#mapsel button.bad::after{content:'';position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;background:var(--bad);}
 #hivesel{display:flex;gap:6px;margin-top:6px;overflow-x:auto;scrollbar-width:none;}
 #hivesel button{flex:1 0 auto;min-height:34px;padding:4px 12px;background:#162218;border:1px solid var(--line2);border-radius:8px;font:italic .88rem var(--serif);color:var(--muted);white-space:nowrap;}
 #hivesel button small{font:600 .75rem var(--mono);color:var(--amber2);margin-left:6px;}
@@ -260,6 +265,7 @@ button:disabled{opacity:.35;}
             <button id="speed-btn" class="hbtn" data-a="speed">1×</button>
         </div>
         <div id="h-bloom" data-a="wxinfo"></div>
+        <div id="mapsel" hidden></div>
         <div id="hivesel" hidden></div>
         <div id="h-alert" class="alert a-ok"></div>
     </header>
@@ -294,7 +300,7 @@ button:disabled{opacity:.35;}
             <div class="phdr"><span id="panel-title"></span><button class="xbtn" data-a="close">✕</button></div>
             <div id="panel-body"></div>
         </div>
-        <div id="placebar" hidden><span>Choose a site for the new hive: tap a green tile.</span><button data-a="splitcancel">Cancel</button></div>
+        <div id="placebar" hidden><span id="placebar-t">Choose a site for the new hive: tap a green tile.</span><button data-a="splitcancel">Cancel</button></div>
         <div id="toasts"></div>
     </main>
 

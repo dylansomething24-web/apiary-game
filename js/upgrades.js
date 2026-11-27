@@ -8,7 +8,7 @@ const JOBS=['nurses','processors','guards','builders','foragers'];
 function jobAuto(j){return owns('a_'+j);}
 function anyJobAuto(){return JOBS.some(jobAuto);}
 function allJobsAuto(){return JOBS.every(jobAuto);}
-const maxReach=()=>Math.max(...G.hives.map(h=>h.frad));
+const maxReach=()=>Math.max(1,...allHives().map(h=>h.frad));
 const bought=id=>[UPG.find(u=>u.id===id).name+' bought',owns(id)?1:0,1,true];
 const UPG=[
     {id:'poll',name:'Pollinators',cost:10,
@@ -44,6 +44,9 @@ const UPG=[
     {id:'a_foragers',name:'Auto foragers',cost:60,auto:true,
      desc:'Every morning the spare bees go to the best open fields.',
      need:()=>[bought('a_builders')]},
+    {id:'swatch',name:'Swarm watch',cost:40,
+     desc:'Every hive, at home and in the outyards, raises a swarm cell on its own when swarm pressure reaches 90%. Each cell costs that hive 5 lb of honey.',
+     need:()=>[['Outyards opened',G.maps.length-1,1]]},
 ];
 const upById=id=>UPG.find(u=>u.id===id);
 function upOpen(u){return!!(G._open&&G._open[u.id]);}
@@ -52,9 +55,10 @@ function needMet(u){return u.need().every(([,v,t])=>v>=t);}
 function upVisible(u){return u.need().every(([,v,t,b])=>!b||v>=t);}
 // spare honey: what a hive holds above its winter reserve
 function spareHoney(h){return withHive(h,()=>G.honey-winterReserve());}
+// the hive with the most spare honey, on any map
 function payer(){
     let best=null,sp=-Infinity;
-    G.hives.forEach(h=>{const s=spareHoney(h);if(s>sp){sp=s;best=h;}});
+    G.maps.forEach((m,i)=>withMap(i,()=>m.hives.forEach(h=>{const s=spareHoney(h);if(s>sp){sp=s;best=h;}})));
     return{h:best,spare:sp};
 }
 function canAfford(u){return payer().spare>=u.cost;}
@@ -64,7 +68,7 @@ function buyUp(id,quiet){
     const p=payer();
     if(p.spare<u.cost){if(!quiet)toast(`Needs ${u.cost} lb of spare honey. The best hive has ${Math.max(0,Math.floor(p.spare))} lb above its winter reserve.`,'warn');return false;}
     p.h.honey-=u.cost;G.up[id]=true;
-    if(id==='a_queen')G.hives.forEach(h=>h.qMode='auto');
+    if(id==='a_queen')allHives().forEach(h=>h.qMode='auto');
     if(!quiet){toast(`${u.name} bought. ${p.h.name} paid ${u.cost} lb of honey.`,'mile');hap([40,20,40]);}
     checkShop(quiet);
     return true;
@@ -72,7 +76,7 @@ function buyUp(id,quiet){
 // called every day: opens whatever is now reached, and says so
 let _newQ=[];
 function checkShop(silent){
-    G._maxHives=Math.max(G._maxHives||1,G.hives.length);
+    G._maxHives=Math.max(G._maxHives||1,hiveCount());
     const fresh=UPG.filter(u=>!upOpen(u)&&needMet(u));
     if(!fresh.length)return;
     fresh.forEach(u=>G._open[u.id]=true);
@@ -101,12 +105,12 @@ function renderShop(){
     const needRow=([l,v,t,b])=>b?`<div class="kv"><span>${l.replace(' bought','')}</span><b class="${v>=t?'good':''}">${v>=t?'bought':'not yet'}</b></div>`
         :`<div class="kv"><span>${l}</span><b class="${v>=t?'good':''}">${Math.min(v,t)} / ${t}</b></div>${bar(v/t*100,v>=t?'greenbar':'')}`;
     let h=`<section class="card"><h3>Bees <span class="sub">paid in honey</span></h3>
-      <div class="kv"><span>${G.hives.length>1?`Best hive to pay: ${p.h.name}`:'Spare honey'}</span><b>${sp} lb</b></div>
+      <div class="kv"><span>${hiveCount()>1&&p.h?`Best hive to pay: ${p.h.name}`:'Spare honey'}</span><b>${sp} lb</b></div>
       <p class="hint">Spare honey is what a hive holds above its winter reserve. The hive with the most pays, and no hive is ever taken below its reserve. One purchase covers every hive.</p>`;
     h+=open.length?open.map(u=>{const ok=sp>=u.cost;
         return`<div class="row"><div class="row-top"><span class="rname">${u.name}</span><span class="rnum">${u.cost}<small class="sub"> lb</small></span></div>
           <div class="rdesc">${u.desc}</div>
-          ${btn(ok?(G.hives.length>1?`Buy · ${p.h.name} pays`:'Buy'):`Needs ${Math.ceil(u.cost-p.spare)} lb more spare honey`,'buyup',`data-id="${u.id}" ${ok?'':'disabled'}`,'wide')}</div>`;}).join('')
+          ${btn(ok?(hiveCount()>1?`Buy · ${p.h.name} pays`:'Buy'):`Needs ${Math.ceil(u.cost-p.spare)} lb more spare honey`,'buyup',`data-id="${u.id}" ${ok?'':'disabled'}`,'wide')}</div>`;}).join('')
       :`<p class="note">${next.length?'Nothing to buy right now. See what opens next below.':'Everything is bought.'}</p>`;
     h+=`</section>`;
     if(next.length)h+=`<section class="card"><h3>Opens next</h3>${next.map(u=>`<div class="row"><div class="row-top"><span class="rname">${u.name}</span><span class="rnum">${u.cost}<small class="sub"> lb</small></span></div>
@@ -121,8 +125,8 @@ function renderShop(){
 // room for more hives at home (B21, B22): hexes healed unlock it, money buys it, paid in parts
 function capCard(){
     const c=capNext(),k=G.kp;
-    let h=`<section class="card"><h3>Room for hives <span class="sub">paid in money</span></h3>
-      <div class="kv"><span>Home yard</span><b>${G.hives.length} of ${homeCap()} hives</b></div>
+    let h=`<section class="card"><h3>Room for hives${G.mi?` at ${mapDef().name}`:''} <span class="sub">paid in money</span></h3>
+      <div class="kv"><span>${yardName()}</span><b>${G.hives.length} of ${homeCap()} hives</b></div>
       <div class="row"><div class="row-top"><span class="rname">Room for a ${ordinal(c.to)} hive</span><span class="rnum">$${money(c.price)}</span></div>
       <div class="kv"><span>Hexes healed</span><b class="${c.open?'good':''}">${Math.min(c.healed,c.hex)} / ${c.hex}</b></div>${bar(c.healed/c.hex*100,c.open?'greenbar':'')}`;
     if(!c.open)h+=`<p class="hint">Heal ${c.hex-c.healed} more hex${c.hex-c.healed===1?'':'es'} to open it. A hex counts once its flowers are Recovering or better.</p>`;
@@ -133,8 +137,8 @@ function capCard(){
         h+=`<div class="kv"><span>Paid in</span><b>$${money(c.paid)} of $${money(c.price)}</b></div>${bar(c.paid/c.price*100,'greenbar')}
           <input type="range" class="yslider" min="0" max="${max}" step="${Math.max(1,Math.round(max/50))}" value="${v}" data-in="capslide" ${max?'':'disabled'}>
           ${btn(`Pay <span id="cap-v">$${money(v)}</span>`,'cappay',max?'':'disabled','wide')}
-          <p class="hint">Pay any part now. What's paid in stays paid. Once it's all in, the yard holds ${c.to}.</p>`;
+          <p class="hint">Pay any part now. What's paid in stays paid. Once it's all in, ${G.mi?mapDef().name:'the yard'} holds ${c.to}.</p>`;
     }
-    h+=`</div><p class="hint">Hives sent out or sold free their slot. Each raise after this one costs more.</p></section>`;
+    h+=`</div><p class="hint">${G.maps.length>1?'Every map has its own limit. Switch maps at the top to raise another one. ':''}Hives sent out or sold free their slot. Each raise after this one costs more.</p></section>`;
     return h;
 }

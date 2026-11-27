@@ -31,21 +31,33 @@ const REACH_AT=[80,180]; // bees for forage reach 2 and 3
 // Starts at 3. Each raise is unlocked by healing hexes, then bought with money (paid in parts).
 const CAP_START=3;
 const CAP_STEPS=[{hex:25,price:1500},{hex:50,price:5000},{hex:80,price:12000}];
-function capStep(n){   // the raise from n to n+1 slots
-    const i=n-CAP_START;if(i<CAP_STEPS.length)return CAP_STEPS[i];
-    const last=CAP_STEPS[CAP_STEPS.length-1],x=i-CAP_STEPS.length+1;
+// outyards (B24): every other map starts with room for 2, and raises the same way, a little cheaper
+const OUT_CAP_START=2;
+const OUT_CAP_STEPS=[{hex:12,price:2000},{hex:24,price:6000},{hex:40,price:14000}];
+function capStep(n,id){   // the raise from n to n+1 slots on map id
+    const home=(id||(G&&G.maps?curMap().id:'home'))==='home',T=home?CAP_STEPS:OUT_CAP_STEPS;
+    const i=n-(home?CAP_START:OUT_CAP_START);if(i<T.length)return T[Math.max(0,i)];
+    const last=T[T.length-1],x=i-T.length+1;
     return{hex:last.hex+35*x,price:Math.round(last.price*Math.pow(2.2,x)/100)*100};
 }
+// ── THE MAPS (B23, B24): home makes the splits, outyards heal land and make honey ──
+// lean: what bare land tends to grow into once it greens. wood: grown fields slowly turn to forest.
+const MAPS={
+    home: {name:'The Apiary',short:'Home',icon:'🏡',lean:{WILDFLOWER:4,CLOVER:2,SUNFLOWER:1,FOREST:1},cap0:3,wood:false},
+    green:{name:'Greenwood',short:'Greenwood',icon:'🌲',lean:{FOREST:5,WILDFLOWER:2,CLOVER:1},cap0:2,wood:true},
+};
+const TRAVEL_DAYS=3,MOVE_DAYS=1,BLD_MOVE_DAYS=2,WOOD_RATE=1/360;   // a grown field on a wooded map turns to young forest in about two years
 const SHED_BOXES=3;
 const HIVE_NAMES=['Bramble','Clover','Linden','Hazel','Sorrel','Willow','Thistle','Marigold','Tansy','Juniper','Aster','Yarrow','Elder','Meadowsweet','Heather','Fennel'];
 const AUTO_LAY={Spring:'overdrive',Summer:'normal',Fall:'conserve',Winter:'conserve'};
-const SITE_TYPES=['WILDFLOWER','FOREST','CLOVER','SUNFLOWER'];
+const SITE_TYPES=['WILDFLOWER','FOREST','CLOVER','SUNFLOWER','BARE'];
 
 const TD={
     WILDFLOWER:{label:'Wildflower Meadow',forage:3,fill:[0x3a3222,0x4a5a2c,0x5a8a36,0x6cae44],desc:'Mixed blooms. Reliable all season and quick to heal.'},
     FOREST:    {label:'Forest Edge',      forage:2,fill:[0x2c2a1e,0x2e4a26,0x2c6232,0x26803c],desc:'Linden and basswood. Slower, but steady.'},
     CLOVER:    {label:'Clover Field',     forage:4,fill:[0x363222,0x406232,0x4c8c3e,0x5ab44a],desc:'Dense white clover. The best ground forage.'},
     SUNFLOWER: {label:'Sunflower Field',  forage:4,fill:[0x3c3218,0x5c5222,0x8c7622,0xb49424],desc:'Big heads, heavy nectar. Loves summer.'},
+    BARE:      {label:'Bare Ground',      forage:1.5,fill:[0x34302a,0x34302a,0x34302a,0x34302a],desc:'Cracked ground with a few weeds. Foragers working it bring it back, and it greens into whatever this land leans toward.'},
     WATER:     {label:'Freshwater',       forage:0,fill:[0x1c4478,0x1c4478,0x1c4478,0x1c4478],desc:'No nectar, but flowers beside water yield 10% more.'},
     DEAD_ZONE: {label:'Dead Zone',        forage:0,fill:[0x2c1e16,0x2c1e16,0x2c1e16,0x2c1e16],desc:'Touched by the Stillness. Pollinators can bring it back.'},
     STRUCTURE: {label:'Old Structure',    forage:0,fill:[0x4a4842,0x4a4842,0x4a4842,0x4a4842],desc:'Something people left behind.'},
@@ -60,6 +72,7 @@ const BLOOM={
     FOREST:    [[1,1.2],[51,.7],[80,1.8],[106,.8],[110,.45],[126,.4],[171,0]],
     CLOVER:    [[1,.8],[55,1.5],[110,.45],[126,.5],[171,0]],
     SUNFLOWER: [[1,.4],[51,.7],[85,1.7],[110,.45],[126,.6],[156,.3],[171,0]],
+    BARE:      [[1,.6],[110,.35],[126,.5],[171,0]],
 };
 const BLOOM_EVENTS=[[1,'Willow and fruit blossom'],[55,'White clover'],[80,'Linden'],[85,'Sunflowers'],[110,'The dry spell'],[126,'Goldenrod and aster'],[156,'The last asters'],[171,'Winter rest']];
 const DEARTH=[110,125];
@@ -118,20 +131,38 @@ function cors(cx,cy,sz){const p=[];for(let i=0;i<6;i++){const a=Math.PI/180*(60*
 
 // ── WORLD GENERATION ──────────────────────────────────────────────────────────
 function pick(w){const pool=[];Object.entries(w).forEach(([t,n])=>{for(let i=0;i<n;i++)pool.push(t);});return pool[~~(Math.random()*pool.length)];}
-function makeMap(){
-    const tiles={};tiles['0,0']={q:0,r:0,type:'HIVE_BOX',stage:3};
-    ringCells(1).forEach(([q,r],i)=>{
-        const t=i===3?pick({WATER:1,WILDFLOWER:2}):pick({WILDFLOWER:3,CLOVER:2,SUNFLOWER:1,FOREST:1});
-        tiles[hkey(q,r)]={q,r,type:t,stage:2};   // the meadow pocket the swarm found: the one patch still recovering
-    });
+// Every map starts barren (B24 section 3): bare ground the bees bring back. Home keeps the meadow
+// pocket around the first hive, the one patch still flowering, or the first spring can't be survived.
+function makeMap(id){
+    id=id||'home';const tiles={},lean=MAPS[id].lean;
+    if(id==='home'){
+        tiles['0,0']={q:0,r:0,type:'HIVE_BOX',stage:3,was:{type:'WILDFLOWER',stage:2}};
+        ringCells(1).forEach(([q,r],i)=>{
+            const t=i===3?pick({WATER:1,WILDFLOWER:2}):pick({WILDFLOWER:3,CLOVER:2,SUNFLOWER:1,FOREST:1});
+            tiles[hkey(q,r)]={q,r,type:t,stage:2};
+        });
+        for(let R=2;R<=3;R++)ringCells(R).forEach(([q,r])=>{
+            const t=pick({BARE:9,DEAD_ZONE:R===2?5:6,WATER:1,STRUCTURE:R===3?1:0});
+            tiles[hkey(q,r)]={q,r,type:t,stage:0};
+        });
+        // the old shed: always two hexes out, with three spare hive boxes inside (B21)
+        const[sq,sr]=ringCells(2)[~~(Math.random()*12)];
+        tiles[hkey(sq,sr)]={q:sq,r:sr,type:'STRUCTURE',stage:0,shed:true};
+        return tiles;
+    }
+    // an outyard: a clearing just greening, then bare ground and a little water
+    tiles['0,0']={q:0,r:0,type:pick(lean),stage:1};
+    ringCells(1).forEach(([q,r])=>{tiles[hkey(q,r)]={q,r,type:pick(lean),stage:1};});
     for(let R=2;R<=3;R++)ringCells(R).forEach(([q,r])=>{
-        const t=pick({WILDFLOWER:4,FOREST:2,CLOVER:2,SUNFLOWER:1,DEAD_ZONE:R===2?6:7,WATER:1,STRUCTURE:R===3?1:0});
-        tiles[hkey(q,r)]={q,r,type:t,stage:0};
+        tiles[hkey(q,r)]={q,r,type:pick({BARE:8,DEAD_ZONE:6,WATER:1}),stage:0};
     });
-    // the old shed: always two hexes out, with three spare hive boxes inside (B21)
-    const[sq,sr]=ringCells(2)[~~(Math.random()*12)];
-    tiles[hkey(sq,sr)]={q:sq,r:sr,type:'STRUCTURE',stage:0,shed:true};
     return tiles;
+}
+// what a bare hex greens into: the map's lean, pulled toward what grows next to it
+function growType(k){
+    const t=G.tiles[k],w=Object.assign({},mapDef().lean);
+    nbrs(t.q,t.r).forEach(([q,r])=>{const n=G.tiles[hkey(q,r)];if(n&&w[n.type]!=null&&n.type!=='DEAD_ZONE')w[n.type]+=1;});
+    return pick(w);
 }
 function makeFog(tiles){
     const fog={};
@@ -166,36 +197,55 @@ function nextHiveName(){
     return free.length?free[~~(Math.random()*free.length)]:`Hive ${G._hid}`;
 }
 const HFIELDS=Object.keys(makeHive(0,0,'',0)).filter(k=>!['id','q','r','name'].includes(k));
+// a map with no hive on it yet reads as an empty hive, so nothing breaks while you look at it
+const GHOST=Object.assign(makeHive(0,0,'',0),{bees:0,honey:0,nurses:0,processors:0,builders:0,comb:{'0,0':{t:'q',a:-1}},ghost:true});
 function bindHive(g){
-    HFIELDS.forEach(k=>Object.defineProperty(g,k,{get(){return this.hives[this.ci][k];},set(v){this.hives[this.ci][k]=v;},enumerable:false,configurable:true}));
+    HFIELDS.forEach(k=>Object.defineProperty(g,k,{get(){const h=this.hives[this.ci];return(h||GHOST)[k];},set(v){const h=this.hives[this.ci];if(h)h[k]=v;},enumerable:false,configurable:true}));
     return g;
 }
+// everything that belongs to one map lives on the map object; G exposes the ACTIVE map's fields
+const MFIELDS=['tiles','fog','restore','hives','ci','capN','capPaid','trips','_tid'];
+function bindMap(g){
+    MFIELDS.forEach(k=>Object.defineProperty(g,k,{get(){return this.maps[this.mi][k];},set(v){this.maps[this.mi][k]=v;},enumerable:false,configurable:true}));
+    return g;
+}
+function makeMapObj(id){
+    const tiles=makeMap(id);
+    return{id,tiles,fog:makeFog(tiles),restore:{},hives:[],ci:0,capN:MAPS[id].cap0,capPaid:0,trips:[],_tid:0};
+}
+function curMap(){return G.maps[G.mi];}
+function mapDef(m){return MAPS[(m||curMap()).id];}
+function mapIdx(id){return G.maps.findIndex(m=>m.id===id);}
+function withMap(i,fn){const pv=G.mi;G.mi=i;try{return fn();}finally{G.mi=pv;}}
+function allHives(){return G.maps.flatMap(m=>m.hives);}
 function newState(){
-    const tiles=makeMap();
+    const hm=makeMapObj('home'),tiles=hm.tiles;
     const val=k=>TD[tiles[k].type].forage*bloomMult(tiles[k].type,1);
     const start=Object.keys(tiles).filter(k=>tiles[k].stage>=1&&TD[tiles[k].type].forage).sort((a,b)=>val(b)-val(a))[0];
     const home=makeHive(0,0,'Home hive',1);
     if(start)home.fa={[start]:8};
     home.hist=['Year 1, Spring 1: a swarm settles in a land gone quiet.'];
-    return bindHive({
-        boxes:0,shedFound:false,capN:CAP_START,capPaid:0,
+    hm.hives=[home];
+    return bindHive(bindMap({
+        maps:[hm],mi:0,travel:[],
+        boxes:0,shedFound:false,
         wx:makeWeather(1),wxType:'gentle',wxNext:rollYearType(2),
         _ys:{honey:0,healed:0,hives:1,swarms:0,dead:0,wx:'gentle'},_swarmsLost:0,_hivesLost:0,
-        tiles,fog:makeFog(tiles),restore:{},
-        hives:[home],ci:0,_hid:1,
+        _hid:1,
         hmode:'inspect',
-        season:'Spring',day:1,year:1,speed:1,trips:[],_tid:0,
+        season:'Spring',day:1,year:1,speed:1,
         _nt:30,_totH:0,_peakB:15,_ach:{},
         _wintersS:0,_tilesRestored:0,_colonyName:'',_maxHives:1,_landPrev:0,
         up:{},_open:{},
         kp:null,_kDue:false,
         view:'map',sel:null,_dt:0,cams:{},
-    });
+    }));
 }
 let G=newState();
 const TRANSIENT=['view','sel','_dt','cams','paused','ctab','placing','_capv'];
 const SPEEDS=[0.5,1,2,3,6];   // 1x is half the old pace
-const SK='apiary_v8';   // v8: the 200-day year, slower pace, home cap, weather and bloom. Older saves are left behind (fresh start).
+// v9: maps (home plus outyards). A v8 save moves in as the home map; anything older is left behind.
+const SK='apiary_v9',SK_OLD='apiary_v8';
 function save(){try{const o={};Object.keys(G).forEach(k=>{if(!TRANSIENT.includes(k))o[k]=G[k];});localStorage.setItem(SK,JSON.stringify(o));}catch(e){}lifeSave();}
 // lifetime record: kept under its own key, so it survives replays
 const LK='apiary_life';
@@ -207,17 +257,22 @@ function lifeRec(){
 }
 function lifeSave(L){try{localStorage.setItem(LK,JSON.stringify(L||lifeRec()));}catch(e){}}
 function load(){
-    try{const raw=localStorage.getItem(SK);if(!raw)return false;
+    try{const raw=localStorage.getItem(SK)||localStorage.getItem(SK_OLD);if(!raw)return false;
         const o=JSON.parse(raw);const base=newState();
-        // an old single-hive save has bees/comb/... at the top level; the accessors drop them into the home hive
-        G=Object.assign(base,o);
-        G.hives=G.hives.map(h=>Object.assign(makeHive(h.q,h.r,h.name,h.id),h));
-        if(!(G.ci>=0&&G.ci<G.hives.length))G.ci=0;
-        G._hid=Math.max(G._hid||1,...G.hives.map(h=>h.id));
+        // a v8 save has tiles/hives/... at the top level; the map accessors drop them into the home map
+        G=Object.assign(base,o);G.mi=0;G.travel=G.travel||[];
+        const fix=h=>Object.assign(makeHive(h.q,h.r,h.name,h.id),h);
+        G.maps.forEach(m=>{
+            Object.assign(m,Object.assign(makeMapObj(m.id),m));   // fields added later get defaults
+            m.hives=m.hives.map(fix);if(!(m.ci>=0&&m.ci<m.hives.length))m.ci=0;
+        });
+        G.travel.forEach(t=>t.h=fix(t.h));
+        if(!G._homeFull&&G.maps[0].hives.length>=CAP_START)G._homeFull=G.year-1;   // a full yard from before maps: Greenwood opens this summer
+        G._hid=Math.max(G._hid||1,...allHives().map(h=>h.id),...G.travel.map(t=>t.h.id));
         G.view='map';G.sel=null;G._dt=0;G.cams={};G.placing=false;
-        openFog();
+        G.maps.forEach((m,i)=>withMap(i,openFog));
         return true;
-    }catch(e){return false;}
+    }catch(e){console.error(e);return false;}
 }
 
 // ── HELPERS ───────────────────────────────────────────────────────────────────
@@ -231,10 +286,11 @@ function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
 function seasonOf(d){let n=d,i=0;while(i<3&&n>SLEN[i]){n-=SLEN[i];i++;}return SEASONS[i];}
 function dayInSeason(d){let n=d,i=0;while(i<3&&n>SLEN[i]){n-=SLEN[i];i++;}return n;}
 function seasonStart(s){let st=1;for(let i=0;i<SEASONS.indexOf(s);i++)st+=SLEN[i];return st;}
-function H(){return G.hives[G.ci];}
+function H(){return G.hives[G.ci]||GHOST;}
 function hiveDist(t,h){h=h||H();return hdist(t.q,t.r,h.q,h.r);}
 function inRange(t){return hiveDist(t)<=G.frad;}
-function totalBees(){return G.hives.reduce((a,h)=>a+h.bees,0);}
+function totalBees(){return allHives().reduce((a,h)=>a+h.bees,0)+G.travel.reduce((a,t)=>a+t.h.bees,0);}
+function hiveCount(){return allHives().length+G.travel.length;}
 let _ctx=null;   // name of the hive being processed, so toasts can say which one
 function withHive(h,fn){
     const i=G.hives.indexOf(h);if(i<0)return;
@@ -245,7 +301,11 @@ function tileForagers(k){let n=0;for(const h of G.hives)n+=h.fa[k]||0;return n;}
 function tileSlots(k){const t=G.tiles[k];return t?TILE_SLOTS[t.stage]:0;}
 function guardsNeeded(){return Math.max(2,Math.ceil(G.bees/30));}
 // nectar one forager of the ACTIVE hive brings from tile k: flight cost by distance, shared by everyone on the tile
-function isMill(k){return!!(G.kp&&G.kp.mills[k]);}
+// buildings are keyed by map: home keeps plain tile keys (old saves), outyards prefix theirs
+function mkey(k){return G.mi===0?k:curMap().id+'@'+k;}
+function isMill(k){return!!(G.kp&&G.kp.mills[mkey(k)]);}
+function millAt(k){return G.kp&&G.kp.mills[mkey(k)];}
+function isHH(k){return!!(G.kp&&G.mi===0&&G.kp.hh===k);}
 function tileYield(k){
     const t=G.tiles[k];if(!t||isMill(k))return 0;const d=TD[t.type];if(!d.forage)return 0;
     const water=nbrs(t.q,t.r).some(([q,r])=>{const n=G.tiles[hkey(q,r)];return n&&n.type==='WATER';});
@@ -365,14 +425,15 @@ function restorationPct(){
 }
 // hexes healed: flower land at Recovering or better (dead zones brought back count once they get there)
 function healedHexes(){let n=0;for(const t of Object.values(G.tiles))if(TD[t.type].forage&&t.stage>=2)n++;return n;}
-function homeCap(){return G.capN||CAP_START;}
-// the next raise of the home cap: how many hexes open it, the price, what's paid in
-function capNext(){const s=capStep(homeCap());const hx=healedHexes();return{to:homeCap()+1,hex:s.hex,price:s.price,paid:G.capPaid||0,healed:hx,open:hx>=s.hex};}
+// the hive limit of the map you're on (home or an outyard)
+function homeCap(){return G.capN||mapDef().cap0;}
+// the next raise of this map's limit: how many hexes open it, the price, what's paid in
+function capNext(){const s=capStep(homeCap(),curMap().id);const hx=healedHexes();return{to:homeCap()+1,hex:s.hex,price:s.price,paid:G.capPaid||0,healed:hx,open:hx>=s.hex};}
 function capPayIn(v){
     const c=capNext();if(!c.open||!G.kp)return false;
     v=Math.min(v,c.price-c.paid,G.kp.money);if(v<=0)return false;
     spend('build',v);G.capPaid=(G.capPaid||0)+v;
-    if(G.capPaid>=c.price-1e-6){G.capN=c.to;G.capPaid=0;toast(`Room for a ${ordinal(c.to)} hive at home. The yard holds ${c.to} now.`,'mile');hap([60,30,60]);}
+    if(G.capPaid>=c.price-1e-6){G.capN=c.to;G.capPaid=0;toast(`Room for a ${ordinal(c.to)} hive at ${mapDef().short==='Home'?'home':mapDef().name}. The yard holds ${c.to} now.`,'mile');hap([60,30,60]);}
     else toast(`Paid $${money(v)} toward room for a ${ordinal(c.to)} hive. $${money(c.price-G.capPaid)} left.`,'green');
     return true;
 }
@@ -414,16 +475,16 @@ const MS=[
     {id:'b60', chk:()=>totalBees()>=60, msg:'A busy hive — 60 bees'},
     {id:'b100',chk:()=>totalBees()>=100,msg:'One hundred strong — forage range grows'},
     {id:'b200',chk:()=>totalBees()>=200,msg:'The hive is roaring with life'},
-    {id:'c60', chk:()=>G.hives.some(h=>Object.keys(h.comb).length>=61),msg:'The comb fills the frame'},
+    {id:'c60', chk:()=>allHives().some(h=>Object.keys(h.comb).length>=61),msg:'The comb fills the frame'},
     {id:'h30', chk:()=>G._totH>=30, msg:'Thirty pounds of honey made'},
     {id:'h150',chk:()=>G._totH>=150,msg:"A season's worth of honey"},
     {id:'s3',  chk:()=>(G._ach._terr||0)>=3,msg:'Three territories mapped'},
     {id:'w1',  chk:()=>G._wintersS>=1,msg:'First winter — survived'},
     {id:'w2',  chk:()=>G._wintersS>=2,msg:'A second winter endured'},
     {id:'w5',  chk:()=>G._wintersS>=5,msg:'Five winters. The colony endures.'},
-    {id:'hv2', chk:()=>G.hives.length>=2,msg:'A second hive — the colony spreads'},
+    {id:'hv2', chk:()=>hiveCount()>=2,msg:'A second hive — the colony spreads'},
     {id:'sp',  chk:()=>!!G._ach.sp,msg:'Swarm instinct redirected'},
-    {id:'rcv', chk:()=>G.hives.some(h=>h._wasLow&&h.bees>50),msg:'They pulled back from the edge'},
+    {id:'rcv', chk:()=>allHives().some(h=>h._wasLow&&h.bees>50),msg:'They pulled back from the edge'},
 ];
 function checkMS(){MS.forEach(m=>{if(!G._ach[m.id]&&m.chk()){G._ach[m.id]=true;toast(m.msg,'mile');hap([40,20,40]);}});}
 

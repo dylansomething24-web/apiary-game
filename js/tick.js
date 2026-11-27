@@ -25,43 +25,49 @@ function tick(){
         if(prev==='Winter'){
             G._wintersS++;
             if(G._wintersS===1&&!G._colonyName){G._colonyName=genColonyName();setTimeout(()=>toast(`Your colony has known cold and kept its warmth. It is now known as ${G._colonyName}.`,'mile'),2500);}
-            G.hives.forEach(h=>{h._wW=false;h._w82=false;histAdd(h,`came through winter ${G._wintersS} with ${h.bees} bees.`);});
-            checkShed();yearReview();
-            if(G._kDue&&!G.kp)setTimeout(keeperArrive,1800);
-            springOut();
+            allHives().forEach(h=>{h._wW=false;h._w82=false;histAdd(h,`came through winter ${G._wintersS} with ${h.bees} bees.`);});
+            withMap(0,()=>{checkShed();yearReview();});
+            if(G._kDue&&!G.kp)setTimeout(()=>{if(G.mi!==0)goMap(0);keeperArrive();},1800);
+            G.maps.forEach((m,i)=>withMap(i,springOut));
         }
-        if(ns==='Winter')winterHome();
+        if(ns==='Summer')checkOutyards();
+        if(ns==='Winter')G.maps.forEach((m,i)=>withMap(i,winterHome));
         if(ns==='Winter')toast('Winter. No foraging, no laying — the colony lives on stored honey.','warn');
         if(ns==='Fall')toast('Fall. Flowers are thinning. Fill your storage cells before winter.','warn');
     }
 
-    // every hive lives its own day
-    const viewing=G.hives[G.ci];
-    G.hives.slice().forEach(h=>{G.ci=G.hives.indexOf(h);_ctx=G.hives.length>1?h.name:null;if(anyJobAuto())planJobs();hiveDay();});
-    _ctx=null;
-    if(G.kp)keeperDay();
-    tripsDay();
-
-    // hives that died
-    G.hives.filter(h=>h.dead).forEach(h=>{
-        const t=G.tiles[hkey(h.q,h.r)];
-        if(t){t.type='WILDFLOWER';t.stage=0;}
-        G.hives.splice(G.hives.indexOf(h),1);G._hivesLost=(G._hivesLost||0)+1;
-        if(G.hives.length){G.boxes=(G.boxes||0)+1;toast(`${h.name} has died out. Its bees are gone. The empty box goes back to the shed.`,'warn');}
-    });
-    if(!G.hives.length){G.ci=0;collapse();return;}
-    G.ci=Math.max(0,G.hives.indexOf(viewing));
+    // every map lives its own day, and every hive on it (B24)
+    const many=hiveCount()>1;
+    G.maps.forEach((m,mi)=>withMap(mi,()=>{
+        const viewing=G.hives[G.ci];
+        G.hives.slice().forEach(h=>{G.ci=G.hives.indexOf(h);_ctx=many?h.name:null;if(anyJobAuto())planJobs();hiveDay();});
+        _ctx=null;
+        tripsDay();
+        // hives that died
+        G.hives.filter(h=>h.dead).forEach(h=>{
+            leaveTile(h);
+            G.hives.splice(G.hives.indexOf(h),1);G._hivesLost=(G._hivesLost||0)+1;
+            if(hiveCount()){G.boxes=(G.boxes||0)+1;toast(`${h.name} has died out. Its bees are gone. The empty box goes back to the shed.`,'warn');}
+        });
+        G.ci=Math.max(0,G.hives.indexOf(viewing));
+        landGrows();
+    }));
+    travelDay();
+    if(G.kp)withMap(0,keeperDay);
+    if(!hiveCount()){G.mi=0;G.ci=0;collapse();return;}
     if(G.sel&&G.sel.kind==='cell'&&!G.comb[G.sel.k])closePanel();
 
     G._peakB=Math.max(G._peakB,totalBees());
 
-    // Events strike one hive at random. Year 1 is only bees, flowers, honey and winter (B21).
+    // Events strike one hive at random, on any map. Year 1 is only bees, flowers, honey and winter (B21).
     if(--G._nt<=0){
-        G._nt=Math.round((30+~~(Math.random()*30))/Math.sqrt(G.hives.length));
-        if(G.year>=2&&Math.random()<.65){const h=G.hives[~~(Math.random()*G.hives.length)];withHive(h,threat);}
+        const all=[];G.maps.forEach((m,i)=>m.hives.forEach(h=>all.push([i,h])));
+        G._nt=Math.round((30+~~(Math.random()*30))/Math.sqrt(Math.max(1,all.length)));
+        if(G.year>=2&&all.length&&Math.random()<.65){const[i,h]=all[~~(Math.random()*all.length)];withMap(i,()=>withHive(h,threat));}
     }
 
-    checkShed();checkShop();checkLand();
+    withMap(0,()=>{checkShed();checkLand();});checkShop();
+    if(!G._homeFull&&G.maps[0].hives.length>=CAP_START)G._homeFull=G.year;   // opens Greenwood the summer after (B24)
     if(G._maxHives>=3&&!G.kp&&!G._kDue)G._kDue=true;   // the beekeeper comes the spring after the 3rd hive
     checkMS();Snd.setVol();save();
     if(window._S){window._S.refresh();if(H()._hIn>0.2&&G.view==='map')window._S.burstForage();}
@@ -173,6 +179,8 @@ function hiveDay(){
         G.swarm=Math.min(100,G.swarm+{conserve:.4,normal:1,overdrive:1.75}[effMode()]);
         if(G.swarm>=80)warnOnce('swarm',canSplit().ok?'Swarm cells! The bees are getting ready to leave. Split the hive or raise a queen cell.':'Swarm cells! The bees are getting ready to leave. Raise a queen cell before they go.',10);
     }else G.swarm=Math.max(0,G.swarm-1);
+    // Swarm watch (B24): a swarm cell goes up on its own at 90%
+    if(owns('swatch')&&G.swarm>=90&&G.honey>=5){G.honey-=5;G.swarm=Math.max(0,G.swarm-45);histAdd(H(),'Swarm watch raised a swarm cell.');toast('Swarm watch raised a swarm cell. The colony settles.','green');}
     if(G.swarm>=100){
         // a lost swarm is gone (Dylan, B22): half the bees and the old queen. The hive left behind
         // has to raise a new queen, about 24 days with no laying, and she can fail.
@@ -202,7 +210,7 @@ function hiveDay(){
         G.restore[k]=Math.min(100,(G.restore[k]||0)+n*PA_RATE*bonus);
         if(G.restore[k]>=100){
             const all=paTotal(k);
-            t.type='WILDFLOWER';t.stage=1;delete G.restore[k];G.hives.forEach(h=>delete h.pa[k]);G._tilesRestored++;
+            t.type=growType(k);t.stage=1;delete G.restore[k];G.hives.forEach(h=>delete h.pa[k]);G._tilesRestored++;
             toast(`A dead zone stirs back to life — ${all} pollinators come home`,'green');hap([40,20,40,20,40]);Snd.revive();
         }
     });
@@ -210,7 +218,11 @@ function hiveDay(){
     // Foraging heals the land (slowly)
     if(growing)Object.entries(G.fa).forEach(([k,n])=>{
         const t=G.tiles[k];if(!t||t.stage>=3||!TD[t.type].forage)return;
-        if(Math.random()<n*HEAL_RATE){t.stage++;toast(`${TD[t.type].label} is ${STG[t.stage].toLowerCase()} now — more nectar`,'green');}
+        if(Math.random()<n*HEAL_RATE){
+            // bare ground greens into whatever this land leans toward (B24: made, not found)
+            if(t.type==='BARE'){t.type=growType(k);t.stage=1;toast(`Bare ground greens into ${TD[t.type].label.toLowerCase()}`,'green');}
+            else{t.stage++;toast(`${TD[t.type].label} is ${STG[t.stage].toLowerCase()} now — more nectar`,'green');}
+        }
     });
 
     // Forage range follows population
@@ -449,7 +461,8 @@ function springOut(){
 }
 function revealTile(k,quiet){
     const f=G.fog[k];if(!f)return;
-    const type=pick({WILDFLOWER:3,FOREST:2,CLOVER:2,SUNFLOWER:1,DEAD_ZONE:hdist(f.q,f.r)>=5?8:6,WATER:1});
+    // the land past the start is bare too (B24): it only flowers once bees bring it back
+    const type=pick({BARE:8,DEAD_ZONE:hdist(f.q,f.r)>=5?8:6,WATER:1});
     G.tiles[k]={q:f.q,r:f.r,type,stage:type==='DEAD_ZONE'?0:1};delete G.fog[k];
     nbrs(f.q,f.r).forEach(([q,r])=>{const nk=hkey(q,r);if(G.tiles[nk])return;if(!G.fog[nk])G.fog[nk]={q,r,level:1};else G.fog[nk].level=1;});
     if(!quiet)toast(`Scouts found a ${TD[type].label}`,'green');
@@ -483,7 +496,7 @@ function collapse(){
     set('gm-year',`Year ${G.year}, ${G.season}`);set('gm-peak',G._peakB);set('gm-honey',G._totH.toFixed(0)+' lb');
     set('gm-winters',G._wintersS);set('gm-tiles',G._tilesRestored);set('gm-stage',`${Object.keys(G.up).length} of ${UPG.length}`);
     set('gm-name',G._colonyName?`“${G._colonyName}”`:'');
-    localStorage.removeItem(SK);ovShow('ov-g');
+    localStorage.removeItem(SK);localStorage.removeItem(SK_OLD);ovShow('ov-g');
 }
 
 // ── QUEEN ─────────────────────────────────────────────────────────────────────
@@ -504,6 +517,7 @@ function prepSwarm(){
 // three gates (B21): a free slot under the home cap, a Full parent, an empty hive box
 function canSplit(){
     if(!owns('split'))return{ok:false,reason:'Buy Splitting in Upgrades first'};
+    if(G.mi!==0)return{ok:false,reason:'Splits are made at home. Bring this hive home to split it'};
     if(G.hives.length>=homeCap())return{ok:false,reason:`The home yard holds ${homeCap()} hives. Make room for another in Upgrades`};
     if(!(G.boxes>0))return{ok:false,reason:G.shedFound?'No empty hive box left':'No empty hive box. There may be some in the old shed'};
     if(G.season!=='Spring'&&G.season!=='Summer')return{ok:false,reason:'Colonies only split in spring and early summer'};
@@ -569,7 +583,7 @@ function doSplit(k){
     parent.bees-=plan.n;parent.honey-=plan.honey;parent.nectar-=plan.nectar;parent.swarm=0;
     withHive(parent,rebalance);
     // the tile becomes a hive; foragers working it have to go
-    t.type='HIVE_BOX';t.stage=3;delete G.restore[k];
+    t.was={type:t.type,stage:t.stage};t.type='HIVE_BOX';t.stage=3;delete G.restore[k];
     G.hives.forEach(h=>{delete h.fa[k];delete h.pa[k];});
     G.hives.push(nh);
     checkShop();
@@ -579,6 +593,136 @@ function doSplit(k){
     G.placing=false;G.ci=G.hives.indexOf(nh);
     closePanel();
     return true;
+}
+
+// ── OUTYARDS, SENDING AND MOVING HIVES (B24) ──────────────────────────────────
+// the hex a hive stood on goes back to what it was
+function leaveTile(h){
+    const t=G.tiles[hkey(h.q,h.r)];if(!t||t.type!=='HIVE_BOX')return;
+    const w=t.was||{type:'WILDFLOWER',stage:0};t.type=w.type;t.stage=w.stage;delete t.was;
+}
+// the first outyard opens in the summer of the year after the home yard first fills (B24 section 10)
+function checkOutyards(){
+    if(mapIdx('green')>=0||!G._homeFull||G.year<=G._homeFull)return;
+    openOutyard('green');
+}
+function openOutyard(id){
+    G.maps.push(makeMapObj(id));withMap(G.maps.length-1,openFog);
+    const d=MAPS[id];
+    showStory(d.icon,d.name,'Past the dead land, the scouts found a ring of old stumps with green shoots coming up between them. It\'s barren, but it\'s waiting.',
+        `Send a hive from home to start healing it: tap a hive at home, then Send out. ${d.name} holds ${d.cap0} hives to start. Splits are still made at home.`);
+    checkShop();
+}
+// how many hives a map holds now, counting the ones on the road to it
+function mapLoad(i){const m=G.maps[i];return m.hives.length+G.travel.filter(x=>x.to===m.id&&x.from!==m.id).length;}
+function mapCap(i){return withMap(i,homeCap);}
+// can hive h (on the active map) go to map index to? null if yes, otherwise why not
+function sendError(h,to){
+    if(G.season==='Winter')return'Hives don\'t travel in winter. Wait for spring';
+    if(to===G.mi)return null;
+    if(G.mi===0&&G.hives.length<=1)return'Home always keeps at least one hive. It\'s where splits are made';
+    if(mapLoad(to)>=mapCap(to))return`${MAPS[G.maps[to].id].name} is full (${mapCap(to)} hives)`;
+    return null;
+}
+function placeError(k){
+    const t=G.tiles[k],p=G.placing||{};
+    if(!t)return'Unexplored land. Scout it first';
+    if(t.type==='HIVE_BOX')return'There is already a hive here';
+    if(t.res)return'Another hive is on its way here';
+    if(t.type==='WATER'||t.type==='STRUCTURE')return`Bees can't settle on ${TD[t.type].label.toLowerCase()}`;
+    if(isMill(k)||isHH(k))return'A building stands here';
+    if(G.hives.some(o=>o.id!==p.hid&&hdist(t.q,t.r,o.q,o.r)<SPLIT_MINDIST))return'Too close to another hive';
+    const near=G.travel.some(x=>x.to===curMap().id&&G.tiles[x.k]&&hdist(t.q,t.r,G.tiles[x.k].q,G.tiles[x.k].r)<SPLIT_MINDIST);
+    if(near)return'Too close to a hive on its way here';
+    return null;
+}
+// one rule for every placing mode: a split, a hive arriving or moving, a building moving
+function placeErr(k){
+    const p=G.placing;if(!p)return'';
+    if(p===true)return siteError(k);
+    if(p.mode==='bmove')return millSiteError(k);
+    return placeError(k);
+}
+function startSend(hid,to){
+    const h=G.hives.find(x=>x.id===hid);if(!h)return;
+    const err=sendError(h,to);if(err){toast(err,'warn');return;}
+    G.placing={mode:to===G.mi?'move':'send',hid,from:G.mi,to};
+    if(to!==G.mi)goMap(to);else{setView('map');closePanel();}
+    const nm=MAPS[G.maps[to].id].name;
+    toast(to===G.placing.from?`Tap a highlighted hex to move ${h.name} there (${MOVE_DAYS} day)`:`Tap a highlighted hex in ${nm} for ${h.name} (${TRAVEL_DAYS} days on the road)`,'green');
+}
+function doPlace(k){
+    const p=G.placing;if(!p||p===true)return false;
+    const err=placeError(k);if(err){toast(err,'warn');return false;}
+    const src=G.maps[p.from],h=src.hives.find(x=>x.id===p.hid);if(!h){G.placing=false;return false;}
+    const err2=withMap(p.from,()=>sendError(h,p.to));if(err2){toast(err2,'warn');return false;}
+    const same=p.from===p.to,dest=curMap().id;
+    withMap(p.from,()=>{
+        h.scouts=[];h.fa={};h.pa={};h._paW=null;leaveTile(h);
+        const pv=G.hives[G.ci];G.hives.splice(G.hives.indexOf(h),1);G.ci=Math.max(0,G.hives.indexOf(pv));
+    });
+    G.tiles[k].res=h.id;
+    G.travel.push({h,from:src.id,to:dest,k,days:same?MOVE_DAYS:TRAVEL_DAYS});
+    histAdd(h,same?'moved to a new spot.':`set out for ${MAPS[dest].name}.`);
+    toast(same?`${h.name} is moving. It settles in tomorrow.`:`${h.name} is on the road to ${MAPS[dest].name}. It arrives in ${TRAVEL_DAYS} days.`,'green');
+    G.placing=false;closePanel();
+    return true;
+}
+// hives on the road eat as usual, and nothing else changes until they land
+function travelDay(){
+    G.travel.slice().forEach(x=>{
+        const h=x.h;h.honey=Math.max(0,h.honey-h.bees*(G.season==='Winter'?WINTER_COST:ADULT_COST));
+        if(--x.days>0)return;
+        G.travel.splice(G.travel.indexOf(x),1);
+        const i=mapIdx(x.to);if(i<0)return;
+        withMap(i,()=>{
+            const t=G.tiles[x.k];delete t.res;
+            t.was={type:t.type,stage:t.stage};t.type='HIVE_BOX';t.stage=3;delete G.restore[x.k];
+            G.hives.forEach(o=>{delete o.fa[x.k];delete o.pa[x.k];});
+            h.q=t.q;h.r=t.r;G.hives.push(h);
+            if(owns('a_queen'))h.qMode='auto';
+            withHive(h,()=>{rebalance();if(!jobAuto('foragers')&&G.season!=='Winter'&&idle()>0){const pt=toast;toast=()=>{};try{ACT.autoforage();}finally{toast=pt;}}});
+            histAdd(h,x.from===x.to?'settled into a new spot.':`arrived at ${MAPS[x.to].name}.`);
+        });
+        toast(x.from===x.to?`${h.name} has settled into its new spot.`:`${h.name} has arrived at ${MAPS[x.to].name}.`,'green');
+        if(window._S)window._S.bees.sig='';
+    });
+}
+// on a wooded map, a field left grown slowly turns to young forest (B24 section 3)
+function landGrows(){
+    if(!mapDef().wood||G.season==='Winter')return;
+    Object.entries(G.tiles).forEach(([k,t])=>{
+        if(t.stage<3||t.type==='FOREST'||!TD[t.type].forage||isMill(k))return;
+        if(Math.random()<WOOD_RATE){t.type='FOREST';t.stage=1;G.hives.forEach(h=>{delete h.fa[k];});toast(`A young wood is coming up in ${mapDef().name}.`,'green');}
+    });
+}
+// moving a lumber mill: free, 2 days with no output (B24 section 9)
+function millSiteError(k){
+    const t=G.tiles[k];
+    if(!t)return'Unexplored land';
+    if(isMill(k))return'A mill already stands here';
+    if(t.type!=='FOREST'||t.stage<3)return'A mill needs a Thriving forest';
+    return null;
+}
+function doMoveMill(k){
+    const p=G.placing;if(!p||p.mode!=='bmove')return false;
+    const err=millSiteError(k);if(err){toast(err,'warn');return false;}
+    const K0=p.k,K1=mkey(k),m=G.kp.mills[K0];if(!m){G.placing=false;return false;}
+    delete G.kp.mills[K0];G.kp.mills[K1]=m;m.moving=BLD_MOVE_DAYS;
+    G.kp.ws.forEach(w=>{if(w.at==='mill:'+K0)w.at='mill:'+K1;});
+    G.hives.forEach(h=>{delete h.fa[k];});
+    G.placing=false;closePanel();
+    toast(`The ${MILL[m.lv].name.toLowerCase()} is being taken down and put up again. It's back to work in ${BLD_MOVE_DAYS} days.`,'green');
+    return true;
+}
+// switch the screen to another map
+function goMap(i){
+    if(!G.maps[i])return;
+    if(G.placing&&G.placing!==true&&G.placing.to!==i&&G.placing.mode!=='bmove')G.placing=false;
+    if(G.placing===true)G.placing=false;
+    G.mi=i;G.sel=null;closePanel();
+    if(G.view!=='map'&&(!G.hives.length||G.view==='house'||G.view==='shop'))setView('map');
+    if(window._S){window._S.rebuild();window._S.showView(G.view);}
 }
 
 // ── STORY CARDS AND THE YEAR IN REVIEW (B21 section 2.3) ──────────────────────
@@ -605,7 +749,7 @@ function yearReview(){
     const y=G._ys||{},yr=G.year-1,hx=healedHexes();
     const row=(l,v)=>`<div class="gm-row"><span>${l}</span><b>${v}</b></div>`;
     let list=row('Honey made',`${Math.round(G._totH-(y.honey||0))} lb`)
-        +row('Hives',y.hives===G.hives.length?`${G.hives.length}`:`${y.hives} → ${G.hives.length}`)
+        +row('Hives',y.hives===hiveCount()?`${hiveCount()}`:`${y.hives} → ${hiveCount()}`)
         +row('Bees now',totalBees())
         +row('Hexes healed',`${hx}${hx>(y.healed||0)?` (+${hx-(y.healed||0)})`:''}`);
     const sw=(G._swarmsLost||0)-(y.swarms||0),dd=(G._hivesLost||0)-(y.dead||0);
@@ -614,6 +758,6 @@ function yearReview(){
     list+=row('The weather',WX_YEARS[y.wx||'gentle'].name);
     const ahead=yearAhead();
     list+=`<div class="lv-h" style="margin-top:12px">The year ahead</div>`+ahead.map(t=>`<p class="hint" style="margin:4px 0">${t}</p>`).join('');
-    G._ys={honey:G._totH,healed:hx,hives:G.hives.length,swarms:G._swarmsLost||0,dead:G._hivesLost||0,wx:G.wxType};
+    G._ys={honey:G._totH,healed:hx,hives:hiveCount(),swarms:G._swarmsLost||0,dead:G._hivesLost||0,wx:G.wxType};
     showStory('🍯',`Year ${yr} in review`,G._colonyName?`${G._colonyName} wakes to spring.`:'The colony wakes to spring.','',list);
 }

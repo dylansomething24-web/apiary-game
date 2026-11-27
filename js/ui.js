@@ -18,7 +18,8 @@ function toast(msg,type='info'){
 // ── CHOICE MODAL ──────────────────────────────────────────────────────────────
 let _choice=null;
 function showChoice({icon,title,body,a,b}){
-    const hh=H();_choice={a:()=>withHive(hh,a.fn),b:()=>withHive(hh,b.fn)};
+    const hh=H(),mi=G.mi;_choice={a:()=>withMap(mi,()=>withHive(hh,a.fn)),b:()=>withMap(mi,()=>withHive(hh,b.fn))};
+    if(G.maps.length>1)body=`${MAPS[G.maps[mi].id].name}, ${hh.name}: ${body}`;
     $('ch-icon').textContent=icon||'';$('ch-title').textContent=title;$('ch-body').textContent=body;
     $('ch-a').innerHTML=`${a.label}<small>${a.hint||''}</small>`;
     $('ch-b').innerHTML=`${b.label}<small>${b.hint||''}</small>`;
@@ -90,7 +91,13 @@ function hud(e,fromTick){
         const other=best.i!==G.ci,sw=best.al[2]==='swarm';
         a.textContent=(G.hives.length>1?G.hives[best.i].name+': ':'')+best.al[1]+(other||sw?'  ›':'');a.className='alert a-'+best.al[0];
         if(sw||other){a.dataset.a=sw?'goswarm':'gohive';a.dataset.i=best.i;}else{delete a.dataset.a;delete a.dataset.i;}
-    }else{a.textContent='The colony is working well.';a.className='alert a-ok';delete a.dataset.a;delete a.dataset.i;}
+    }else{a.textContent=G.hives.length?'The colony is working well.':`No hives at ${mapDef().name} yet.${G.travel.some(x=>x.to===curMap().id)?' One is on the road.':G.mi?' Send one from home.':''}`;a.className='alert a-ok';delete a.dataset.a;delete a.dataset.i;}
+    // the maps strip (B24): one button per map, with a dot when a hive there is in trouble
+    const ms=$('mapsel');ms.hidden=G.maps.length<2;
+    if(G.maps.length>1&&!(fromTick&&performance.now()<_holdUntil))ms.innerHTML=G.maps.map((m,i)=>{
+        const d=MAPS[m.id],bad=m.hives.some(h=>withMap(i,()=>withHive(h,()=>{const x=alerts(econ())[0];return x&&x[0]==='bad';})));
+        const road=G.travel.filter(x=>x.to===m.id&&x.from!==m.id).length;
+        return`<button class="${i===G.mi?'on':''}${bad?' bad':''}" data-a="gomap" data-i="${i}">${d.icon} ${d.short}<small>${m.hives.length}/${mapCap(i)}${road?` +${road}🚚`:''}</small></button>`;}).join('');
     const hs=$('hivesel');hs.hidden=G.hives.length<2;
     if(G.hives.length>1&&!(fromTick&&performance.now()<_holdUntil))hs.innerHTML=G.hives.map((h,i)=>`<button class="${i===G.ci?'on':''}${first[i]&&first[i][0]==='bad'?' bad':''}" data-a="gohive" data-i="${i}">${h.name}<small>${h.bees}</small></button>`).join('');
     a.hidden=false;
@@ -171,8 +178,13 @@ const ACT={
         G.placing=true;setView('map');closePanel();
         toast(`Tap a highlighted flower tile ${SPLIT_MINDIST} to ${SPLIT_MAXDIST} tiles away`,'green');
     },
-    splitcancel(){G.placing=false;closePanel();},
+    splitcancel(){const p=G.placing;G.placing=false;closePanel();if(p&&p!==true&&p.from!==G.mi)goMap(p.from);},
     dosplit(d){if(doSplit(d.k)&&window._S)window._S.focusHive();},
+    gomap(d){const i=+d.i;if(i!==G.mi)goMap(i);},
+    sendout(d){startSend(+d.h,+d.to);},
+    placego(d){doPlace(d.k);},
+    millmove(d){if(!millAt(d.k))return;G.placing={mode:'bmove',k:mkey(d.k),from:G.mi};closePanel();toast('Tap a highlighted Thriving forest to move the mill there','green');},
+    millgo(d){doMoveMill(d.k);},
     replay(d,btn){
         if(btn.dataset.armed){ovHide('ov-p');newGame();return;}
         btn.dataset.armed='1';btn.textContent='Tap again to start over';
@@ -229,6 +241,7 @@ function setCell(k,v,quiet){
 // ── VIEWS ─────────────────────────────────────────────────────────────────────
 function setView(v){
     if(G.view===v)return;
+    if(!G.hives.length&&(v==='hive'||v==='supers')){toast(`No hive at ${mapDef().name} to look inside yet`,'info');return;}
     if(window._S)window._S.saveCam();
     G.view=v;if(v!=='map')G.placing=false;closePanel();
     document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.v===v));
@@ -243,6 +256,7 @@ function renderAll(fromTick){
     const e=econ();
     hud(e,fromTick);
     $('placebar').hidden=!(G.placing&&G.view==='map');
+    if(G.placing){const p=G.placing;$('placebar-t').textContent=p===true?'Choose a site for the new hive: tap a green tile.':p.mode==='bmove'?'Moving the mill: tap a green Thriving forest.':p.mode==='move'?'Moving the hive: tap a green hex.':`Sending a hive to ${mapDef().name}: tap a green hex.`;}
     if(fromTick&&performance.now()<_holdUntil)return;
     if(G.view==='colony')renderColony(e);
     if(G.view==='hive')renderHivebar();
@@ -330,7 +344,7 @@ function renderColonyAuto(e){
         h+=`<section class="card"><h3>Automations <span class="sub">running on their own</span></h3>
           ${UPG.filter(u=>u.auto&&owns(u.id)).map(u=>`<div class="kv"><span>${u.name}</span><b class="good">on</b></div>`).join('')}
           <p class="hint">Every hive plans its own jobs each morning and keeps a winter reserve before it builds. Pollinators, scouts, splitting and supers are still yours.</p></section>`;
-        h+=`<section class="card"><h3>Hives <span class="sub">${G.hives.length} of ${homeCap()} · ${totalBees()} bees</span></h3>${capLine()}`;
+        h+=`<section class="card"><h3>Hives${G.maps.length>1?` at ${mapDef().name}`:''} <span class="sub">${G.hives.length} of ${homeCap()} · ${totalBees()} bees in all</span></h3>${capLine()}`;
         G.hives.forEach((hv,i)=>{withHive(hv,()=>{
             const ee=econ(),res=winterReserve(),al=alerts(ee)[0],open=!!_hx[hv.id],bs=ee.bs,lvl=G.combLvl||0;
             const total=Object.keys(G.comb).length,maxCells=MAX_CELLS;
@@ -358,12 +372,12 @@ function renderColonyAuto(e){
                   <div class="kv"><span>Queen</span><b>${queenAge(hv)?`${queenAge(hv)} year${queenAge(hv)>1?'s':''} old`:'raised this year'}</b></div>
                   ${hv.hist&&hv.hist.length?`<div class="lv-h">History</div>${hv.hist.slice(0,4).map(l=>`<div class="rdesc logl">${l}</div>`).join('')}`:''}
                   ${(G._log&&G._log.length)?`<div class="lv-h">What the hive did</div>${G._log.map(l=>`<div class="rdesc logl">${l}</div>`).join('')}`:''}
-                  ${i===G.ci?'':btn('Go to this hive','gohive',`data-i="${i}"`,'wide ghost')}
+                  ${i===G.ci?'':btn('Go to this hive','gohive',`data-i="${i}"`,'wide ghost')}${travelButtons(hv)}
                 </div>`;
             }
             h+=`</div>`;
         });});
-        h+=`</section>`;
+        h+=`</section>`+roadCard();
         h+=`<section class="card"><h3>${G._colonyName||'Your Colony'}</h3>
           ${btn('See records','progress','','wide')}</section>`;
     }
@@ -382,6 +396,12 @@ function renderColonyAuto(e){
 const CTABS=[['hive','Hive'],['workers','Workers'],['land','Land'],['queen','Queen']];
 let _lastCtab='';
 function renderColony(e){
+    if(!G.hives.length){
+        $('ctabs').innerHTML='';
+        $('cbody').innerHTML=`<section class="card"><h3>${mapDef().name} <span class="sub">0 of ${homeCap()} hives</span></h3>
+          <p class="desc">No hives here yet. Send a Full hive from home: tap it at home, then Send out.</p>${capLine()}</section>`+roadCard();
+        return;
+    }
     if(allJobsAuto())return renderColonyAuto(e);
     const bs=e.bs,aq=owns('a_queen'),gn=guardsNeeded();
     const fill=(G.honey+G.nectar)/Math.max(1,e.cap)*100;
@@ -482,9 +502,9 @@ function renderColony(e){
     h+=`<section class="card"><h3>${G._colonyName||'Your Colony'}</h3>
     ${btn('See records','progress','','wide')}
     </section>`;
-    h+=`<section class="card"><h3>Hives <span class="sub">${G.hives.length} of ${homeCap()}</span></h3>${capLine()}
+    h+=`<section class="card"><h3>Hives${G.maps.length>1?` at ${mapDef().name}`:''} <span class="sub">${G.hives.length} of ${homeCap()}</span></h3>${capLine()}
     ${G.hives.map((hv,i)=>hiveCard(hv,i)).join('')}
-    </section>`;
+    </section>`+roadCard();
     }
 
     $('ctabs').innerHTML=CTABS.map(([v,l])=>btn(v==='queen'&&aq?'Swarms':l,'ctab',`data-v="${v}"`,tab===v?'on':'')).join('');
@@ -573,6 +593,15 @@ function renderPanel(e){
             title='Storage Cell';
             body=`<p class="desc">Holds ${f1(perCell())} lb. The hive is ${~~((G.honey+G.nectar)/Math.max(1,e.cap)*100)}% full (${f1(G.honey)} honey, ${f1(G.nectar)} nectar).</p>${G.qMode==='auto'?'<p class="note">The Auto queen is managing the cells.</p>':btn('Make this a brood cell','cellset',`data-k="${s.k}" data-v="b"`,'wide')}`;
         }
+    }else if(s.kind==='place'&&G.placing&&G.placing.mode==='bmove'){
+        const err=millSiteError(s.k);title='New mill site';
+        body=err?`<p class="note warn">${err}.</p>`:`<p class="desc">Take the mill down and put it up here. It's free, and it makes nothing for ${BLD_MOVE_DAYS} days while it moves. The old hex starts growing again.</p>${btn('Move the mill here','millgo',`data-k="${s.k}"`,'wide')}`;
+    }else if(s.kind==='place'&&G.placing&&G.placing!==true){
+        const p=G.placing,k=s.k,t=G.tiles[k],err=placeError(k),h=G.maps[p.from].hives.find(x=>x.id===p.hid);
+        const same=p.from===G.mi;title=same?'Move the hive here':`${h?h.name:'The hive'} to ${mapDef().name}`;
+        body=err||!h?`<p class="note warn">${err||'That hive is gone'}.</p>`:`<div class="chips"><span class="chip">${TD[t.type].label}</span><span class="chip">${STG[t.stage]}</span></div>
+          <p class="desc">${same?`${h.name} moves here and settles in tomorrow. Its foragers start over from the new spot.`:`${h.name} travels for ${TRAVEL_DAYS} days with all its bees, honey and comb, then settles here. On the road it eats but doesn't forage.`} The hex under the hive stops growing while it's there.</p>
+          ${btn(same?'Move here':'Send it here','placego',`data-k="${k}"`,'wide')}`;
     }else if(s.kind==='place'){
         const k=s.k,t=G.tiles[k],err=siteError(k),pl=splitPlan();
         title='New hive site';
@@ -590,7 +619,7 @@ function renderPanel(e){
               ?`<div class="kv"><span>Bees</span><b>${G.bees} (${idle()} idle)</b></div><div class="kv"><span>Honey</span><b>${f1(G.honey)} lb</b></div>
                 ${btn('Manage workers','view','data-v="colony" data-t="workers"','wide')}${G.kp?btn('Supers','view','data-v="supers"','wide'):''}${btn('Look inside the hive','view','data-v="hive"','wide')}`
               :`<div class="kv"><span>Bees</span><b>${hv.bees}</b></div><div class="kv"><span>Honey</span><b>${f1(hv.honey)} lb</b></div>
-                ${btn('Go to this hive','gohive',`data-i="${hi}"`,'wide')}`);
+                ${btn('Go to this hive','gohive',`data-i="${hi}"`,'wide')}`)+travelButtons(hv);
         }else if(t.type==='DEAD_ZONE'){
             const p=G.restore[k]||0,n=paTotal(k);
             body=`<p class="desc">${d.desc}</p>${bar(p,'greenbar')}<p class="note">${~~p}% restored</p>`+
@@ -598,11 +627,15 @@ function renderPanel(e){
                !paHives(k).length?`<p class="note warn">Out of reach of every hive. Reach grows with hive size.</p>`:
                G.season==='Winter'?`<p class="note">Pollinators rest at home in winter.</p>`:
                `<div class="row"><div class="row-top"><span class="rname">Pollinators</span><span class="rnum">${n}</span></div><div class="rdesc">From the closest hive that can reach it</div>${steps('pa',`data-k="${k}"`)}</div>`);
+        }else if(t.res){
+            const x=G.travel.find(o=>o.k===k&&o.to===curMap().id);
+            body=`<p class="desc">${x?`${x.h.name} is on its way here. It settles in ${x.days} day${x.days===1?'':'s'}.`:'A hive is on its way here.'}</p>`;
         }else if(isMill(k)){
-            const m=G.kp.mills[k];title=MILL[m.lv].name;
-            body=`<p class="desc">A lumber mill on a Thriving forest edge. The bees no longer forage here.</p>
+            const m=millAt(k);title=MILL[m.lv].name;
+            body=`<p class="desc">A lumber mill on a Thriving forest. The bees no longer forage here.</p>
               <div class="kv"><span>Boards on site</span><b>${Math.floor(m.boards+m.pool)}</b></div><div class="kv"><span>Supers on site</span><b>${m.sup}</b></div>
-              ${m.why?`<p class="note warn">${m.why}</p>`:''}${btn('Manage in the Honey House','view','data-v="house" data-h="store"','wide')}`;
+              ${m.why?`<p class="note warn">${m.why}</p>`:''}${btn('Manage in the Honey House','view','data-v="house" data-h="store"','wide')}
+              ${m.moving>0?'':btn('Move this mill','millmove',`data-k="${k}"`,'wide ghost')}`;
         }else if(d.forage){
             const n=G.fa[k]||0,y=tileYield(k);
             body=`<div class="chips"><span class="chip">${STG[t.stage]}</span>${hasWater(t)?'<span class="chip blue">water +10%</span>':''}<span class="chip">${dist} hex out</span><span class="chip">${Math.round(Math.max(.4,1-DIST_LOSS*(Math.max(1,dist)-1))*100)}% load</span></div>
@@ -621,18 +654,33 @@ function renderPanel(e){
               :`<p class="desc">${d.desc} The bees haven't reached it yet. It comes within reach as the colony grows.</p>`;
         }else body=`<p class="desc">${d.desc}</p>`;
     }
-    if(s.kind==='tile'&&G.kp&&s.k===G.kp.hh){
+    if(s.kind==='tile'&&isHH(s.k)){
         title=G.kp.camp?'Beekeeper’s camp':'Honey House';
         body=`<p class="desc">Where ${G.kp.name||'the beekeeper'} uncaps, extracts and bottles the honey.</p>${btn('Open the Honey House','view','data-v="house"','wide')}`+body;
     }
     $('panel-title').textContent=title;$('panel-body').innerHTML=body;
 }
 
-// the home cap in one line (B21 section 7)
+// this map's hive limit in one line (B21 section 7, B24 section 8)
+function yardName(){return G.mi===0?'Home yard':mapDef().name;}
 function capLine(){
     const c=capNext();
-    return`<div class="kv"><span>Home yard</span><b>${G.hives.length} of ${homeCap()} hives${G.shedFound?` · ${G.boxes||0} spare box${G.boxes===1?'':'es'}`:''}</b></div>
-      <p class="hint">${c.open?`Room for a ${ordinal(c.to)} hive is open in Upgrades.`:`Next slot: ${Math.min(c.healed,c.hex)} of ${c.hex} hexes healed.`}</p>`;
+    return`<div class="kv"><span>${yardName()}</span><b>${G.hives.length} of ${homeCap()} hives${G.mi===0&&G.shedFound?` · ${G.boxes||0} spare box${G.boxes===1?'':'es'}`:''}</b></div>
+      <p class="hint">${c.open?`Room for a ${ordinal(c.to)} hive here is open in Upgrades.`:`Next slot here: ${Math.min(c.healed,c.hex)} of ${c.hex} hexes healed.`}</p>`;
+}
+// Send out / Move / Bring home for hive hv on the active map (B24 section 4)
+function travelButtons(hv){
+    if(!hv||hv.ghost)return'';
+    let b='';
+    if(G.mi===0)G.maps.forEach((m,i)=>{if(i)b+=btn(`Send out to ${MAPS[m.id].name}`,'sendout',`data-h="${hv.id}" data-to="${i}"`,'wide');});
+    else b+=btn('Bring home','sendout',`data-h="${hv.id}" data-to="0"`,'wide');
+    b+=btn('Move to another hex','sendout',`data-h="${hv.id}" data-to="${G.mi}"`,'wide ghost');
+    return`<div class="pair">${b}</div>`;
+}
+// hives on the road, in one card
+function roadCard(){
+    if(!G.travel.length)return'';
+    return`<section class="card"><h3>On the road <span class="sub">${G.travel.length}</span></h3>${G.travel.map(x=>`<div class="kv"><span>${x.h.name}${x.from===x.to?' (moving)':` → ${MAPS[x.to].name}`}</span><b>${x.days} day${x.days===1?'':'s'}</b></div>`).join('')}</section>`;
 }
 // a hive's card (B19): name, state, strength, condition, queen, latest history line
 function hiveCard(hv,i){
@@ -641,5 +689,5 @@ function hiveCard(hv,i){
       ${bar(str/FULL_AT*100,str>=FULL_AT?'greenbar':'')}
       <div class="rdesc">Strength ${Math.floor(str*100)}% · <span class="${cd.ok?'':'warn'}">${cd.t}</span> · queen ${qa?`${qa} yr`:'this year'} · ${f1(hv.honey)} lb</div>
       ${hv.hist&&hv.hist[0]?`<div class="rdesc logl">${hv.hist[0]}</div>`:''}
-      ${i===G.ci?'':btn('Go to this hive','gohive',`data-i="${i}"`,'wide ghost')}</div>`;
+      ${i===G.ci?'':btn('Go to this hive','gohive',`data-i="${i}"`,'wide ghost')}${G.maps.length>1||i===G.ci?travelButtons(hv):''}</div>`;
 }

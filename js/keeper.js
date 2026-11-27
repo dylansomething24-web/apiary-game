@@ -402,6 +402,7 @@ function millsDay(worked){
     Object.entries(k.mills).forEach(([tk,m])=>{
         const L=MILL[m.lv],hands=k.ws.filter(w=>w.at==='mill:'+tk);
         m.why='';
+        if(m.moving>0){m.moving--;m.why='Being moved. Back to work soon';return;}
         if(!hands.length){m.why='No mill hands';return;}
         const r=L.rate*Math.min(1,hands.length/L.hands);
         const room=L.keepB-m.boards-m.pool;
@@ -418,11 +419,11 @@ function millsDay(worked){
         if(did)hands.forEach(w=>worked.add(w.id));
     });
 }
-function canMill(tk){const t=G.tiles[tk];return!!(K()&&t&&t.type==='FOREST'&&t.stage>=3&&!K().mills[tk]);}
+function canMill(tk){const t=G.tiles[tk];return!!(K()&&t&&t.type==='FOREST'&&t.stage>=3&&!isMill(tk));}
 function buildMill(tk){
     if(!canMill(tk)){toast('Mills can only go on a Thriving forest edge','warn');return false;}
     if(!pay('build',MILL[1].cost,'a sawpit'))return false;
-    K().mills[tk]={lv:1,boards:0,pool:0,sup:0,split:0.5,sendB:true,keepFree:3,why:''};
+    K().mills[mkey(tk)]={lv:1,boards:0,pool:0,sup:0,split:0.5,sendB:true,keepFree:3,why:''};
     G.hives.forEach(h=>{delete h.fa[tk];});
     toast('A sawpit goes up at the forest edge. The bees no longer forage there.','mile');
     return true;
