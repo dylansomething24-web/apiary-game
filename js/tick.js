@@ -30,11 +30,12 @@ function tick(){
             if(G._kDue&&!G.kp)setTimeout(()=>{if(G.mi!==0)goMap(0);keeperArrive();},1800);
             G.maps.forEach((m,i)=>withMap(i,springOut));
         }
-        if(ns==='Summer')checkOutyards();
         if(ns==='Winter')G.maps.forEach((m,i)=>withMap(i,winterHome));
         if(ns==='Winter')toast('Winter. No foraging, no laying — the colony lives on stored honey.','warn');
         if(ns==='Fall')toast('Fall. Flowers are thinning. Fill your storage cells before winter.','warn');
     }
+    // checked every summer and fall day, so a save that loads mid-summer doesn't wait a whole year (playtest 2026-11-27)
+    if(G.season==='Summer'||G.season==='Fall')checkOutyards();
 
     // every map lives its own day, and every hive on it (B24)
     const many=hiveCount()>1;
