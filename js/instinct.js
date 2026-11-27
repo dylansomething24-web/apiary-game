@@ -40,7 +40,7 @@ function planJobs(){
         const canBuild=!!nextFrontier(),lvl=G.combLvl||0;
         if(owns('a_deep'))G.deepen=!canBuild&&lvl<DEEP_CAPS.length-1;
         const dp=deepening();
-        const perDay=dp?DEEP_RATE*DEEP_COST[lvl]:canBuild?BUILD_RATE*CELL_COST:0;
+        const perDay=dp?DEEP_RATE*DEEP_COST[lvl]:canBuild?BUILD_RATE*cellCost():0;
         if(perDay>0){
             const surplus=winter?G.honey-winterLeft():G.honey-winterReserve();
             if(surplus>0)bWant=Math.min(Math.ceil(G.bees*0.05)*(winter?0.25:1),Math.floor(surplus/(perDay*7)));

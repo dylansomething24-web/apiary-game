@@ -140,12 +140,13 @@ function hiveDay(){
         }
     }else if(G.builders>0){
         G._bf+=G.builders*BUILD_RATE;
-        while(G._bf>=1&&G.honey>=CELL_COST){
+        const cc=cellCost();
+        while(G._bf>=1&&G.honey>=cc){
             const k=nextFrontier();if(!k){G._bf=0;break;}
             let t=newCellType();
             // brood belongs in the middle: swap an inner storage cell to brood and put the storage out here
             if(t==='b'&&G.newComb==='auto'){const inner=innerStorage(kdist(k));if(inner){G.comb[inner]={t:'b',a:-1};t='s';}}
-            G.comb[k]={t,a:-1};G.honey-=CELL_COST;G._bf-=1;built++;
+            G.comb[k]={t,a:-1};G.honey-=cc;G._bf-=1;built++;
         }
         if(G._bf>2)G._bf=2;
     }
@@ -563,6 +564,15 @@ function splitComb(parent,nBrood){
     const comb={'0,0':{t:'q',a:-1}};
     keys.slice(1).forEach((k,i)=>{comb[k]=i<nb?{t:'b',a:i<src.length?src[i].a:-1}:{t:'s',a:-1};});
     src.forEach(c=>{c.a=-1;});
+    // the frames leave the parent (Dylan 2026-11-27): it loses as many brood and storage cells as the split got,
+    // outermost first, never the queen or a cell with live brood, and has to draw them again at full price
+    const give={b:nb,s:keys.length-1-nb};
+    const free=()=>Object.entries(parent.comb).filter(([k,c])=>k!=='0,0'&&c.t!=='q'&&!(c.t==='b'&&c.a>=0))
+        .sort((a,b)=>kdist(b[0])-kdist(a[0]));
+    free().forEach(([k,c])=>{if(give[c.t]>0){give[c.t]--;delete parent.comb[k];}});
+    // not enough empty brood cells (the rest hold live brood): the shortfall comes out of storage, then any brood left
+    let left=give.b+give.s;
+    free().forEach(([k])=>{if(left>0){left--;delete parent.comb[k];}});
     return comb;
 }
 function doSplit(k){
@@ -582,6 +592,9 @@ function doSplit(k){
     G.boxes--;
     // the old hive
     parent.bees-=plan.n;parent.honey-=plan.honey;parent.nectar-=plan.nectar;parent.swarm=0;
+    // honey sitting in the frames that left goes with them
+    withHive(parent,()=>{G.deepDone=Math.min(G.deepDone||0,combCount('s'));const over=G.honey+G.nectar-capacity();
+        if(over>0){const m=Math.min(over,G.honey);G.honey-=m;nh.honey+=m;}});
     withHive(parent,rebalance);
     // the tile becomes a hive; foragers working it have to go
     t.was={type:t.type,stage:t.stage};t.type='HIVE_BOX';t.stage=3;delete G.restore[k];

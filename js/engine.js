@@ -325,6 +325,8 @@ function capacity(){
     const bonus=l<DEEP_CAPS.length-1?Math.min(G.deepDone||0,n)*(cellCapAt(l+1)-cellCapAt(l)):0;
     return n*cellCapAt(l)+bonus;
 }
+// wax for one new cell: drawing it, plus every deepening the hive's comb has had (a redrawn cell costs the full rebuild)
+function cellCost(){let c=CELL_COST;for(let i=0;i<(G.combLvl||0);i++)c+=DEEP_COST[i];return c;}
 function perCell(){const n=combCount('s');return n?capacity()/n:cellCapAt(G.combLvl);}
 // the storage cell closest to the centre that sits nearer than distance d (for tidying brood inward)
 function innerStorage(d){
@@ -393,7 +395,7 @@ function econ(){
     const deepRate=dpg&&!winter?G.builders*DEEP_RATE:0;
     const deepCost=dpg?DEEP_COST[G.combLvl]:0;
     const buildRate=(!dpg&&canBuild)?G.builders*BUILD_RATE:0;
-    const buildCost=buildRate*CELL_COST+deepRate*deepCost;
+    const buildCost=buildRate*cellCost()+deepRate*deepCost;
     const layRate=layNow();
     return{nectarIn,procCap,processed,honeyIn,adultCost,larvaCost,buildRate,buildCost,canBuild,
         net:honeyIn-adultCost-larvaCost-buildCost,bs,nurseCap,fedLarvae,layRate,cap:capacity(),dpg,deepRate,deepCost};
