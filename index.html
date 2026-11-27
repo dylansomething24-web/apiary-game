@@ -32,6 +32,17 @@ button{font:inherit;color:inherit;touch-action:manipulation;}
 .hv.good{color:var(--good);}.hv.bad{color:var(--bad);}
 .hrow2{display:flex;align-items:center;gap:8px;margin-top:6px;}
 #h-date{font:italic .9rem var(--serif);white-space:nowrap;}
+#h-wx{font:13px var(--mono);letter-spacing:2px;white-space:nowrap;cursor:pointer;}
+#h-wx b{font-size:15px;}
+#h-bloom{font:11px var(--mono);color:var(--muted);padding:2px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;}
+#h-bloom b{color:var(--text);font-weight:600;}
+.yslider{width:100%;margin:8px 0;accent-color:#e8a020;}
+.hcard{border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0;}
+.hcard .row-top{margin-bottom:4px;}
+.st-tag{font:600 11px var(--mono);padding:2px 6px;border-radius:6px;border:1px solid var(--line);margin-left:6px;}
+.st-Growing{color:#8ab8e8;border-color:#3a5a7a;}
+.st-Full{color:#f0c838;border-color:#7a6420;}
+.st-Ready{color:#5fd07a;border-color:#2e6a3a;}
 #h-stage{font:10px var(--mono);color:var(--muted);border:1px solid var(--line2);border-radius:10px;padding:2px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto;}
 .hbtn{background:#162218;border:1px solid var(--line2);border-radius:6px;min-width:44px;min-height:32px;padding:4px 10px;font:600 .85rem var(--mono);color:var(--amber);}
 #pause-btn{margin-left:auto;}
@@ -242,11 +253,13 @@ button:disabled{opacity:.35;}
         </div>
         <div class="hrow2">
             <span id="h-date">Spring · Day 1 · Year 1</span>
+            <span id="h-wx" data-a="wxinfo"></span>
             <span id="h-stage" data-a="progress">Records ›</span>
             <span id="h-money" data-a="view" data-v="house" hidden>$0</span>
             <button id="pause-btn" class="hbtn" data-a="pause">❚❚</button>
             <button id="speed-btn" class="hbtn" data-a="speed">1×</button>
         </div>
+        <div id="h-bloom" data-a="wxinfo"></div>
         <div id="hivesel" hidden></div>
         <div id="h-alert" class="alert a-ok"></div>
     </header>
@@ -311,6 +324,17 @@ button:disabled{opacity:.35;}
         <p id="ch-body"></p>
         <button class="ov-btn" id="ch-a" data-a="choice" data-c="a"></button>
         <button class="ov-btn" id="ch-b" data-a="choice" data-c="b"></button>
+    </div>
+</div>
+
+<div class="ov" id="ov-y">
+    <div class="ov-card lvcard">
+        <div class="ch-icon" id="y-icon"></div>
+        <h2 id="y-title"></h2>
+        <p id="y-body"></p>
+        <div id="y-list"></div>
+        <p class="hint" id="y-hint"></p>
+        <button class="ov-btn" data-a="ystory">Carry on</button>
     </div>
 </div>
 

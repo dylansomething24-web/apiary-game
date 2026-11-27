@@ -22,7 +22,7 @@ const UPG=[
      need:()=>[bought('poll'),['Dead-zone hexes healed',G._tilesRestored,3]]},
     {id:'split',name:'Splitting',cost:25,
      desc:'Split a crowded hive to found a new one, instead of losing bees to a swarm.',
-     need:()=>[['Most bees at once',G._peakB,100],['Dead-zone hexes healed',G._tilesRestored,1],['Forage reach',maxReach(),3]]},
+     need:()=>[['Most bees at once',G._peakB,100],['Dead-zone hexes healed',G._tilesRestored,1],['Empty hive boxes found',G.shedFound?1:0,1]]},
     {id:'a_queen',name:'Auto queen',cost:60,auto:true,
      desc:'Every queen follows the seasons: hard in spring, steady in summer, light in fall, resting in winter. She keeps only the brood room she can fill, and the rest becomes storage.',
      need:()=>[bought('qmodes'),['Hives founded',G._maxHives,2]]},
@@ -114,5 +114,27 @@ function renderShop(){
         ${hidden?`<p class="hint">${hidden} more upgrade${hidden===1?'':'s'} open further along.</p>`:''}</section>`;
     if(run.length)h+=`<section class="card"><h3>Running <span class="sub">${run.length} / ${UPG.length}</span></h3>
         ${run.map(u=>`<div class="kv"><span>${u.name}</span><b class="good">on</b></div>`).join('')}</section>`;
+    h=capCard()+h;
     $('ubody').innerHTML=h;
+}
+
+// room for more hives at home (B21, B22): hexes healed unlock it, money buys it, paid in parts
+function capCard(){
+    const c=capNext(),k=G.kp;
+    let h=`<section class="card"><h3>Room for hives <span class="sub">paid in money</span></h3>
+      <div class="kv"><span>Home yard</span><b>${G.hives.length} of ${homeCap()} hives</b></div>
+      <div class="row"><div class="row-top"><span class="rname">Room for a ${ordinal(c.to)} hive</span><span class="rnum">$${money(c.price)}</span></div>
+      <div class="kv"><span>Hexes healed</span><b class="${c.open?'good':''}">${Math.min(c.healed,c.hex)} / ${c.hex}</b></div>${bar(c.healed/c.hex*100,c.open?'greenbar':'')}`;
+    if(!c.open)h+=`<p class="hint">Heal ${c.hex-c.healed} more hex${c.hex-c.healed===1?'':'es'} to open it. A hex counts once its flowers are Recovering or better.</p>`;
+    else if(!k)h+=`<p class="hint">Open. It's paid in money, and money comes with the beekeeper.</p>`;
+    else{
+        const left=c.price-c.paid,max=Math.max(0,Math.floor(Math.min(left,k.money)));
+        const v=G._capv=clamp(G._capv||Math.min(max,Math.ceil(left/4)),0,max);
+        h+=`<div class="kv"><span>Paid in</span><b>$${money(c.paid)} of $${money(c.price)}</b></div>${bar(c.paid/c.price*100,'greenbar')}
+          <input type="range" class="yslider" min="0" max="${max}" step="${Math.max(1,Math.round(max/50))}" value="${v}" data-in="capslide" ${max?'':'disabled'}>
+          ${btn(`Pay <span id="cap-v">$${money(v)}</span>`,'cappay',max?'':'disabled','wide')}
+          <p class="hint">Pay any part now. What's paid in stays paid. Once it's all in, the yard holds ${c.to}.</p>`;
+    }
+    h+=`</div><p class="hint">Hives sent out or sold free their slot. Each raise after this one costs more.</p></section>`;
+    return h;
 }

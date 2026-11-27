@@ -45,10 +45,16 @@ function alerts(e){
     if(!A('processors')&&G.nectar>4&&e.nectarIn>e.procCap)out.push(['warn','Nectar is piling up — add processors.']);
     if(G.season==='Fall'&&A('builders')&&G.honey<winterReserve())out.push(['warn',`Short of the winter reserve: ${G.honey.toFixed(0)} / ${winterReserve()} lb. Building has stopped.`]);
     else if(G.season==='Fall'&&G.honey<winterNeed())out.push(['warn',`Winter needs ~${winterNeed()} lb honey — you have ${G.honey.toFixed(0)}.`]);
+    if(!A('foragers')&&G.season!=='Winter'&&foragerTotal()>0){
+        // a field past its bloom: point to a better one in reach (B21: fields fade as the bloom passes)
+        const best=Math.max(0,...Object.keys(G.tiles).filter(k=>inRange(G.tiles[k])&&TD[G.tiles[k].type].forage&&!isMill(k)&&tileForagers(k)<tileSlots(k)).map(k=>bloomMult(G.tiles[k].type,G.day)*TD[G.tiles[k].type].forage*STAGE_MULT[G.tiles[k].stage]));
+        const weak=Object.keys(G.fa).find(k=>{const t=G.tiles[k];return bloomMult(t.type,G.day)*TD[t.type].forage*STAGE_MULT[t.stage]<best*0.5;});
+        if(weak)out.push(['info',`The ${TD[G.tiles[weak].type].label.toLowerCase()} is past its bloom. Move those foragers to a field in flower.`]);
+    }
     if(!A('foragers')&&foragerTotal()===0&&G.season!=='Winter')out.push(['info','No foragers out — tap a flower tile next to the hive, or use Colony → Land.']);
     if(!A('foragers')&&idle()>3&&G.season!=='Winter')out.push(['info',`${idle()} bees are idle — give them work in the Colony tab.`]);
     if(A('foragers')&&G._rest>3&&G.season!=='Winter')out.push(['info',`${G._rest} bees have no open field. Scout or heal more land.`]);
-    if(!A('guards')&&G.guards<guardsNeeded()&&(G.year-1)*YEAR+G.day>15)out.push(['info',`Guards ${G.guards}/${guardsNeeded()} — raiders can get in.`]);
+    if(!A('guards')&&G.guards<guardsNeeded()&&G.year>=2)out.push(['info',`Guards ${G.guards}/${guardsNeeded()} — raiders can get in.`]);
     return out;
 }
 
@@ -61,6 +67,10 @@ function hud(e,fromTick){
     const net=$('h-net');net.textContent=sgn(e.net)+'/day';net.className='hv '+(e.net>=0?'good':'bad');
     $('h-date').textContent=`${G.season} · Day ${dayInSeason(G.day)} · Year ${G.year}`;
     $('h-date').style.color=SCOL[G.season];
+    $('h-wx').innerHTML=[0,1,2,3].map(i=>{const d=G.day+i;const ic=d>YEAR?'·':WX[wxOn(d)].icon;return i?ic:`<b>${ic}</b>`;}).join('');
+    const bn=bloomNow(G.day);
+    $('h-bloom').innerHTML=G.season==='Winter'?`Winter rest · spring in ${YEAR-G.day+1} days`
+        :`In bloom: <b>${bn.cur[1]}</b>${bn.nxt&&bn.nxt[0]<seasonStart('Winter')?` · next: ${bn.nxt[1]} in ${bn.nxt[0]-G.day} day${bn.nxt[0]-G.day===1?'':'s'}`:''}`;
     $('tab-shop').classList.toggle('dot',shopDot());
     const kp=G.kp;$('h-money').hidden=!kp;
     if(kp){$('h-money').textContent='$'+money(kp.money)+(kp.debt?' · owe $'+money(kp.debt):'');$('h-money').classList.toggle('bad',kp.debt>0);}
@@ -170,6 +180,19 @@ const ACT={
         return'norender';
     },
     restart(){newGame();},
+    ystory(){ovHide('ov-y');const n=_storyQ.shift();if(n)setTimeout(()=>showStory(...n),250);return'norender';},
+    wxinfo(){
+        const rows=[0,1,2,3,4,5,6].map(i=>{const d=G.day+i;if(d>YEAR)return'';const w=WX[wxOn(d)];
+            return`<div class="gm-row"><span>${i?`${seasonOf(d)} ${dayInSeason(d)}`:'Today'}</span><b>${w.icon} ${w.label}${wxOn(d)==='heat'&&d>=DEARTH[0]&&d<=DEARTH[1]?' (dry spell)':''}</b></div>`;}).join('');
+        const cur=bloomNow(G.day).cur;
+        const cal=BLOOM_EVENTS.filter(e=>e[0]<seasonStart('Winter')).map(e=>`<div class="gm-row"><span>${seasonOf(e[0])} ${dayInSeason(e[0])}</span><b class="${cur===e?'good':''}">${e[1]}</b></div>`).join('');
+        showStory('☀','Weather and bloom',`This year: ${WX_YEARS[G.wxType]?WX_YEARS[G.wxType].name:'a fair year'}. Rain keeps the foragers home, cloud slows them, and heat in the dry spell halves the flow.`,
+            'Each flower type has its own season. Clover and sunflowers peak in summer, the forest edge in linden time, wildflowers again in fall.',
+            `<div class="lv-h">The next week</div>${rows}<div class="lv-h" style="margin-top:10px">The bloom calendar</div>${cal}`);
+        return'norender';
+    },
+    capslide(d,el){G._capv=+el.value;const o=$('cap-v');if(o)o.textContent='$'+money(G._capv);return'norender';},
+    cappay(){const v=G._capv||0;if(capPayIn(v))G._capv=0;},
     hx(d){_hx[d.id]=!_hx[d.id];},
     swsplit(d){const i=+d.i;if(G.hives[i])G.ci=i;ACT.splitstart();},
     swcell(d){const h=G.hives[+d.i];if(h)withHive(h,prepSwarm);},
@@ -179,6 +202,9 @@ const ACT={
         setTimeout(()=>{const el=$('sw-'+h.id);if(el){el.scrollIntoView({block:'start'});el.classList.add('flash');}},0);
     },
 };
+document.addEventListener('input',ev=>{
+    const b=ev.target.closest('[data-in]');if(!b)return;const f=ACT[b.dataset.in];if(f)f(b.dataset,b);
+});
 document.addEventListener('click',ev=>{
     const b=ev.target.closest('[data-a]');if(!b||b.disabled)return;
     const f=ACT[b.dataset.a];if(!f)return;
@@ -286,10 +312,11 @@ function swarmCard(hv,i){return withHive(hv,()=>{
     return`<section class="card" id="sw-${hv.id}"><h3>Swarm and split <span class="sub">${hv.name} · ${hv.bees} bees</span></h3>
       <div class="kv"><span>Swarm pressure</span><b class="${G.swarm>=85?'bad':G.swarm>=60?'warn':''}">${~~G.swarm}%</b></div>${bar(G.swarm,'redbar')}
       <div class="pair">${btn('Split the hive','swsplit',`data-i="${i}" ${cs.ok?'':'disabled'}`,'wide')}${btn('Raise a queen cell','swcell',`data-i="${i}" ${G.swarm>0&&G.honey>=5?'':'disabled'}`,'wide')}</div>
-      ${cs.ok||!lv?'':`<div class="kv"><span>Forage range</span><b class="${G.frad>=SPLIT_REACH?'good':'bad'}">${G.frad} / ${SPLIT_REACH} tiles</b></div>
-      <div class="kv"><span>Bees</span><b class="${G.bees>=SPLIT_MIN_BEES?'good':'bad'}">${G.bees} / ${SPLIT_MIN_BEES}</b></div>
+      ${cs.ok||!lv?'':`<div class="kv"><span>Room in the yard</span><b class="${G.hives.length<homeCap()?'good':'bad'}">${G.hives.length} of ${homeCap()} hives</b></div>
+      <div class="kv"><span>Empty boxes</span><b class="${G.boxes>0?'good':'bad'}">${G.boxes||0}</b></div>
+      <div class="kv"><span>Strength (Full at ${Math.round(FULL_AT*100)}%)</span><b class="${hiveStrength(hv)>=FULL_AT?'good':'bad'}">${Math.floor(hiveStrength(hv)*100)}%</b></div>
       <div class="kv"><span>Season</span><b class="${G.season==='Spring'||G.season==='Summer'?'good':'bad'}">${G.season}</b></div>`}
-      <p class="hint">${cs.ok?`A split takes ${pl.n} bees and ${f1(pl.honey+pl.nectar)} lb of stores to a new hive ${SPLIT_MINDIST} to ${SPLIT_MAXDIST} tiles away.`:cs.reason+'.'} A queen cell costs 5 lb of honey and takes 45% off the pressure. At 100% the old queen leaves with 40% of the bees, and they are lost.</p>
+      <p class="hint">${cs.ok?`A split takes ${pl.n} bees and ${f1(pl.honey+pl.nectar)} lb of stores to a new hive ${SPLIT_MINDIST} to ${SPLIT_MAXDIST} tiles away.`:cs.reason+'.'} A queen cell costs 5 lb of honey and takes 45% off the pressure. Swarm cells show at 80%. At 100% the old queen leaves with half the bees and they are gone, and the hive has to raise a new queen.</p>
     </section>`;
 });}
 
@@ -303,13 +330,13 @@ function renderColonyAuto(e){
         h+=`<section class="card"><h3>Automations <span class="sub">running on their own</span></h3>
           ${UPG.filter(u=>u.auto&&owns(u.id)).map(u=>`<div class="kv"><span>${u.name}</span><b class="good">on</b></div>`).join('')}
           <p class="hint">Every hive plans its own jobs each morning and keeps a winter reserve before it builds. Pollinators, scouts, splitting and supers are still yours.</p></section>`;
-        h+=`<section class="card"><h3>Hives <span class="sub">${G.hives.length} / ${MAX_HIVES} · ${totalBees()} bees</span></h3>`;
+        h+=`<section class="card"><h3>Hives <span class="sub">${G.hives.length} of ${homeCap()} · ${totalBees()} bees</span></h3>${capLine()}`;
         G.hives.forEach((hv,i)=>{withHive(hv,()=>{
             const ee=econ(),res=winterReserve(),al=alerts(ee)[0],open=!!_hx[hv.id],bs=ee.bs,lvl=G.combLvl||0;
-            const total=Object.keys(G.comb).length,maxCells=3*MAX_COMB_R*(MAX_COMB_R+1)+1;
+            const total=Object.keys(G.comb).length,maxCells=MAX_CELLS;
             h+=`<div class="hrow5"><button class="hhead" data-a="hx" data-id="${hv.id}">
                 <span class="dot ${al?'d-'+al[0]:'d-ok'}"></span><span class="rname">${hv.name}${i===G.ci?' <span class="sub">(here)</span>':''}</span>
-                <span class="chev">${open?'▾':'▸'}</span><span class="hsum">${hv.bees} bees · ${f1(G.honey)} / ${res} lb · swarm ${~~G.swarm}%</span></button>`;
+                <span class="chev">${open?'▾':'▸'}</span><span class="hsum">${hv.bees} bees · ${f1(G.honey)} / ${res} lb · ${hiveState(hv)} · swarm ${~~G.swarm}%</span></button>`;
             if(open){
                 const jobs=[['Nurses',G.nurses],['Processors',G.processors],['Guards',G.guards],['Builders',G.builders],['Foragers',foragerTotal()],['Pollinators',pollTotal()],['Scouts',scoutTotal()],['Resting',idle()]];
                 h+=`<div class="hdet">
@@ -326,6 +353,10 @@ function renderColonyAuto(e){
                   <div class="kv"><span>Brood</span><b>${bs.eggs} eggs · ${bs.larvae} larvae · ${bs.capped} capped</b></div>
                   <div class="kv"><span>Queen</span><b>${ee.layRate} eggs/day</b></div>
                   ${G.kp?`<div class="kv"><span>Supers</span><b>${G.sup.length} on · ${f1(supHoney())} lb</b></div>`:''}
+                  <div class="kv"><span>State</span><b>${hiveState(hv)} · strength ${Math.floor(hiveStrength(hv)*100)}%</b></div>
+                  <div class="kv"><span>Condition</span><b class="${hiveCondition(hv).ok?'good':'warn'}">${hiveCondition(hv).t}</b></div>
+                  <div class="kv"><span>Queen</span><b>${queenAge(hv)?`${queenAge(hv)} year${queenAge(hv)>1?'s':''} old`:'raised this year'}</b></div>
+                  ${hv.hist&&hv.hist.length?`<div class="lv-h">History</div>${hv.hist.slice(0,4).map(l=>`<div class="rdesc logl">${l}</div>`).join('')}`:''}
                   ${(G._log&&G._log.length)?`<div class="lv-h">What the hive did</div>${G._log.map(l=>`<div class="rdesc logl">${l}</div>`).join('')}`:''}
                   ${i===G.ci?'':btn('Go to this hive','gohive',`data-i="${i}"`,'wide ghost')}
                 </div>`;
@@ -398,7 +429,7 @@ function renderColony(e){
       <div class="rdesc">${STG[t.stage]} · ${hiveDist(t)} out · ${f1(tileYield(k)*G.fa[k])} lb/day · ${tf}/${sl}${tf>sl?' <b class="bad">crowded</b>':''}</div></div>
       <div class="fs">${mini('fa',k).replace('</button><button','</button><b>'+G.fa[k]+'</b><button')}</div></div>`;}).join(''):'<p class="hint">No foragers yet. Tap a flower tile on the Map, or send the idle bees below.</p>'}
     <div class="pair">${btn(`Send ${idle()} idle`,'autoforage','','wide')}${btn('Recall all','farecallall',foragerTotal()?'':'disabled','wide ghost')}</div>
-    <p class="hint">Reach: ${G.frad} tile${G.frad>1?'s':''} (grows at 100 and 250 bees). Each field feeds only so many foragers, and far flowers give less. Send picks the best open fields.</p>
+    <p class="hint">Reach: ${G.frad} tile${G.frad>1?'s':''} (grows at ${REACH_AT[0]} and ${REACH_AT[1]} bees). Each field feeds only so many foragers, and far flowers give less. Send picks the best open fields.</p>
     </section>`;
 
     }
@@ -451,10 +482,8 @@ function renderColony(e){
     h+=`<section class="card"><h3>${G._colonyName||'Your Colony'}</h3>
     ${btn('See records','progress','','wide')}
     </section>`;
-    h+=`<section class="card"><h3>Hives <span class="sub">${G.hives.length} / ${MAX_HIVES}</span></h3>
-    ${G.hives.map((hv,i)=>`<div class="row"><div class="row-top"><span class="rname">${hv.name}</span><span class="rnum">${hv.bees}</span></div>
-      <div class="rdesc">${f1(hv.honey)} lb honey · ${hdist(hv.q,hv.r)} tiles from the first hive · ${hv.qMode==='auto'?'Auto queen':hv.qMode}</div>
-      ${i===G.ci?'<div class="note">You are here.</div>':btn('Go to this hive','gohive',`data-i="${i}"`,'wide ghost')}</div>`).join('')}
+    h+=`<section class="card"><h3>Hives <span class="sub">${G.hives.length} of ${homeCap()}</span></h3>${capLine()}
+    ${G.hives.map((hv,i)=>hiveCard(hv,i)).join('')}
     </section>`;
     }
 
@@ -557,11 +586,11 @@ function renderPanel(e){
         if(t.type==='HIVE_BOX'){
             const hi=G.hives.findIndex(o=>o.q===t.q&&o.r===t.r),hv=G.hives[hi]||H();
             title=hv.name;
-            body=hi===G.ci||hi<0
+            body=`<div class="chips"><span class="chip st-tag st-${hiveState(hv)}">${hiveState(hv)}</span><span class="chip">${hiveCondition(hv).t}</span></div>`+(hi===G.ci||hi<0
               ?`<div class="kv"><span>Bees</span><b>${G.bees} (${idle()} idle)</b></div><div class="kv"><span>Honey</span><b>${f1(G.honey)} lb</b></div>
                 ${btn('Manage workers','view','data-v="colony" data-t="workers"','wide')}${G.kp?btn('Supers','view','data-v="supers"','wide'):''}${btn('Look inside the hive','view','data-v="hive"','wide')}`
               :`<div class="kv"><span>Bees</span><b>${hv.bees}</b></div><div class="kv"><span>Honey</span><b>${f1(hv.honey)} lb</b></div>
-                ${btn('Go to this hive','gohive',`data-i="${hi}"`,'wide')}`;
+                ${btn('Go to this hive','gohive',`data-i="${hi}"`,'wide')}`);
         }else if(t.type==='DEAD_ZONE'){
             const p=G.restore[k]||0,n=paTotal(k);
             body=`<p class="desc">${d.desc}</p>${bar(p,'greenbar')}<p class="note">${~~p}% restored</p>`+
@@ -580,12 +609,16 @@ function renderPanel(e){
             <p class="desc">${d.desc}</p>
             <div class="kv"><span>Each forager brings</span><b>${y.toFixed(2)} lb nectar/day</b></div>
             <div class="kv"><span>Field is feeding</span><b class="${tileForagers(k)>tileSlots(k)?'bad':''}">${tileForagers(k)} / ${tileSlots(k)} foragers</b></div>`+
-            (!ok?`<p class="note warn">Out of range. Your bees reach ${G.frad} hex${G.frad>1?'es':''}; range grows at 100 bees.</p>`:
+            (!ok?`<p class="note warn">Out of range. Your bees reach ${G.frad} hex${G.frad>1?'es':''}; range grows at ${REACH_AT[0]} bees.</p>`:
             jobAuto('foragers')?`<div class="kv"><span>Foragers here</span><b>${n}</b></div><p class="hint">The hives send their own foragers to the best open fields each day.</p>`:
             `<div class="row"><div class="row-top"><span class="rname">Foragers here</span><span class="rnum">${n}</span></div>
              <div class="rdesc">${f1(y*n)} lb nectar/day · ${idle()} idle bees at home</div>${steps('fa',`data-k="${k}"`)}</div>
              ${btn('Recall all','farecall',`data-k="${k}" ${n?'':'disabled'}`,'wide ghost')}`)+
             (G.kp&&t.type==='FOREST'?(t.stage>=3?`<div class="row"><div class="rname">Lumber mill</div><div class="rdesc">Build a sawpit here for $${money(MILL[1].cost)}. It makes boards and supers, and the bees stop foraging this tile for good.</div>${btn('Build a sawpit','millbuild',`data-k="${k}"`,'wide')}</div>`:'<p class="hint">A lumber mill can go here once this forest is Thriving.</p>'):'');
+        }else if(t.shed){
+            title='The old shed';
+            body=G.shedFound?`<p class="desc">A roof among the flowers. Someone lived here once.</p><div class="kv"><span>Empty hive boxes inside</span><b>${G.boxes||0}</b></div><p class="hint">Each split needs one empty box.</p>`
+              :`<p class="desc">${d.desc} The bees haven't reached it yet. It comes within reach as the colony grows.</p>`;
         }else body=`<p class="desc">${d.desc}</p>`;
     }
     if(s.kind==='tile'&&G.kp&&s.k===G.kp.hh){
@@ -593,4 +626,20 @@ function renderPanel(e){
         body=`<p class="desc">Where ${G.kp.name||'the beekeeper'} uncaps, extracts and bottles the honey.</p>${btn('Open the Honey House','view','data-v="house"','wide')}`+body;
     }
     $('panel-title').textContent=title;$('panel-body').innerHTML=body;
+}
+
+// the home cap in one line (B21 section 7)
+function capLine(){
+    const c=capNext();
+    return`<div class="kv"><span>Home yard</span><b>${G.hives.length} of ${homeCap()} hives${G.shedFound?` · ${G.boxes||0} spare box${G.boxes===1?'':'es'}`:''}</b></div>
+      <p class="hint">${c.open?`Room for a ${ordinal(c.to)} hive is open in Upgrades.`:`Next slot: ${Math.min(c.healed,c.hex)} of ${c.hex} hexes healed.`}</p>`;
+}
+// a hive's card (B19): name, state, strength, condition, queen, latest history line
+function hiveCard(hv,i){
+    const st=hiveState(hv),str=hiveStrength(hv),cd=hiveCondition(hv),qa=queenAge(hv);
+    return`<div class="hcard"><div class="row-top"><span class="rname">${hv.name}<span class="st-tag st-${st}">${st}</span></span><span class="rnum">${hv.bees}</span></div>
+      ${bar(str/FULL_AT*100,str>=FULL_AT?'greenbar':'')}
+      <div class="rdesc">Strength ${Math.floor(str*100)}% · <span class="${cd.ok?'':'warn'}">${cd.t}</span> · queen ${qa?`${qa} yr`:'this year'} · ${f1(hv.honey)} lb</div>
+      ${hv.hist&&hv.hist[0]?`<div class="rdesc logl">${hv.hist[0]}</div>`:''}
+      ${i===G.ci?'':btn('Go to this hive','gohive',`data-i="${i}"`,'wide ghost')}</div>`;
 }

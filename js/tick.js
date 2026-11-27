@@ -13,15 +13,20 @@ function warnOnce(key,msg,days=6,type='warn'){
 
 // ── MAIN TICK (one in-game day) ───────────────────────────────────────────────
 function tick(){
-    G.day++;if(G.day>YEAR){G.day=1;G.year++;}
+    G.day++;
+    if(G.day>YEAR){
+        G.day=1;G.year++;
+        // a new year rolls its own weather (B21 section 5)
+        G.wxType=G.wxNext||rollYearType(G.year);G.wx=makeWeather(G.year,G.wxType);G.wxNext=rollYearType(G.year+1);
+    }
     const ns=seasonOf(G.day);
     if(ns!==G.season){
         const prev=G.season;G.season=ns;flashSeason(ns);
         if(prev==='Winter'){
             G._wintersS++;
             if(G._wintersS===1&&!G._colonyName){G._colonyName=genColonyName();setTimeout(()=>toast(`Your colony has known cold and kept its warmth. It is now known as ${G._colonyName}.`,'mile'),2500);}
-            G.hives.forEach(h=>{h._wW=false;h._w82=false;});
-            toast('Spring. The queen begins laying again.','green');
+            G.hives.forEach(h=>{h._wW=false;h._w82=false;histAdd(h,`came through winter ${G._wintersS} with ${h.bees} bees.`);});
+            checkShed();yearReview();
             if(G._kDue&&!G.kp)setTimeout(keeperArrive,1800);
             springOut();
         }
@@ -41,8 +46,8 @@ function tick(){
     G.hives.filter(h=>h.dead).forEach(h=>{
         const t=G.tiles[hkey(h.q,h.r)];
         if(t){t.type='WILDFLOWER';t.stage=0;}
-        G.hives.splice(G.hives.indexOf(h),1);
-        if(G.hives.length)toast(`${h.name} has died out. Its bees are gone.`,'warn');
+        G.hives.splice(G.hives.indexOf(h),1);G._hivesLost=(G._hivesLost||0)+1;
+        if(G.hives.length){G.boxes=(G.boxes||0)+1;toast(`${h.name} has died out. Its bees are gone. The empty box goes back to the shed.`,'warn');}
     });
     if(!G.hives.length){G.ci=0;collapse();return;}
     G.ci=Math.max(0,G.hives.indexOf(viewing));
@@ -50,13 +55,13 @@ function tick(){
 
     G._peakB=Math.max(G._peakB,totalBees());
 
-    // Events strike one hive at random
+    // Events strike one hive at random. Year 1 is only bees, flowers, honey and winter (B21).
     if(--G._nt<=0){
-        G._nt=Math.round((20+~~(Math.random()*20))/Math.sqrt(G.hives.length));
-        if(!(G.year===1&&G.day<20)&&Math.random()<.65){const h=G.hives[~~(Math.random()*G.hives.length)];withHive(h,threat);}
+        G._nt=Math.round((30+~~(Math.random()*30))/Math.sqrt(G.hives.length));
+        if(G.year>=2&&Math.random()<.65){const h=G.hives[~~(Math.random()*G.hives.length)];withHive(h,threat);}
     }
 
-    checkShop();checkLand();
+    checkShed();checkShop();checkLand();
     if(G._maxHives>=3&&!G.kp&&!G._kDue)G._kDue=true;   // the beekeeper comes the spring after the 3rd hive
     checkMS();Snd.setVol();save();
     if(window._S){window._S.refresh();if(H()._hIn>0.2&&G.view==='map')window._S.burstForage();}
@@ -148,8 +153,9 @@ function hiveDay(){
         if(n>=layNow()&&G.day>3&&!jobAuto('builders'))warnOnce('lay','The queen has no empty brood cells to lay in. Build comb or paint brood cells.',8);
     }
 
-    // Natural deaths
-    G._df+=G.bees*{Spring:.012,Summer:.012,Fall:.008,Winter:.004}[G.season];
+    // Natural deaths: field bees wear out fast, house bees slower, everyone rests in winter
+    if(G.season==='Winter')G._df+=G.bees*DEATH.winter;
+    else{const field=Math.min(G.bees,foragerTotal()+pollTotal()+scoutTotal());G._df+=field*DEATH.forager+(G.bees-field)*DEATH.house;}
     const died=Math.floor(G._df);G._df-=died;G.bees-=died;
     // Starvation (in winter a hive will eat from its supers first)
     if(G.kp)eatSupers();
@@ -162,14 +168,25 @@ function hiveDay(){
 
     // Swarm pressure: a hive that has outgrown its comb wants to split
     const cells=Object.keys(G.comb).length;
-    if(G.bees>=120&&G.bees>cells*0.6&&(G.season==='Spring'||G.season==='Summer')){
-        G.swarm=Math.min(100,G.swarm+{conserve:.8,normal:2,overdrive:3.5}[effMode()]);
-        if(G.swarm>=80)warnOnce('swarm',canSplit().ok?'The colony grows restless. Split the hive or raise a queen cell.':'The colony grows restless. Raise a queen cell before it swarms.',10);
+    // (halved for the 200-day year, B21). At 80% the bees build swarm cells: the fair warning.
+    if(G.bees>=100&&G.bees>cells*0.55&&G.qless<=0&&(G.season==='Spring'||G.season==='Summer')){
+        G.swarm=Math.min(100,G.swarm+{conserve:.4,normal:1,overdrive:1.75}[effMode()]);
+        if(G.swarm>=80)warnOnce('swarm',canSplit().ok?'Swarm cells! The bees are getting ready to leave. Split the hive or raise a queen cell.':'Swarm cells! The bees are getting ready to leave. Raise a queen cell before they go.',10);
     }else G.swarm=Math.max(0,G.swarm-1);
     if(G.swarm>=100){
-        const lost=Math.floor(G.bees*.4);G.bees-=lost;G.swarm=0;
-        const pc=_ctx;_ctx=null;toast(`${H().name} swarmed. ${lost} bees left with the old queen.`,'warn');_ctx=pc;hap([100,50,100]);
+        // a lost swarm is gone (Dylan, B22): half the bees and the old queen. The hive left behind
+        // has to raise a new queen, about 24 days with no laying, and she can fail.
+        const lost=Math.floor(G.bees*.5);G.bees-=lost;G.swarm=0;G.qless=24;G._swarmsLost=(G._swarmsLost||0)+1;
+        histAdd(H(),`swarmed. Lost ${lost} bees and the old queen.`);
+        const pc=_ctx;_ctx=null;toast(`${H().name} swarmed. ${lost} bees left with the old queen, and they are gone. The hive is raising a new queen.`,'warn');_ctx=pc;hap([100,50,100]);
         if(window._S)window._S.swarmFly(H().q,H().r);
+    }
+    // raising a new queen
+    if(G.qless>0&&G.season!=='Winter'){
+        if(--G.qless<=0){
+            if(Math.random()<.15){G.qless=24;histAdd(H(),'the new queen failed to mate. The bees try again.');warnOnce('qfail','The new queen never came back from her mating flight. The bees are raising another.',3);}
+            else{G.qless=0;G.qY=G.year;histAdd(H(),'a new queen is laying.');toast(`${H().name}: a new queen is laying.`,'green');}
+        }
     }
 
     if(G.kp)superFlow();
@@ -197,11 +214,11 @@ function hiveDay(){
     });
 
     // Forage range follows population
-    const nr=G.bees>=250?3:G.bees>=100?2:1;
+    const nr=G.bees>=REACH_AT[1]?3:G.bees>=REACH_AT[0]?2:1;
     if(nr>G.frad){G.frad=nr;toast('The colony’s range extends — more tiles are reachable','green');}
 
     // Winter warnings
-    const fs=seasonStart('Fall'),need=winterNeed();
+    const fs=seasonStart('Winter')-25,need=winterNeed();   // warnings 8 and 4 days before winter
     if(G.day===fs+17&&!G._wW){G._wW=true;if(G.honey<need)toast(`Winter in 8 days — you need about ${need} lb of honey, you have ${G.honey.toFixed(0)}`,'warn');}
     if(G.day===fs+21&&!G._w82){G._w82=true;if(G.honey<need){toast(`CRITICAL: winter in 4 days — ${(need-G.honey).toFixed(0)} lb short`,'warn');hap([200,100,200]);}}
 
@@ -247,8 +264,12 @@ function tuneBrood(){
 
 // ── EVENTS ────────────────────────────────────────────────────────────────────
 function threat(){
-    const pool=[{w:3,fn:wasp},{w:2,fn:varroa},{w:1,fn:bear},{w:2,fn:robbing},{w:1,fn:diseasedFlower}];
-    if(G.season==='Summer')pool.push({w:1.5,fn:goodWeather});
+    // one new threat at a time (B21 ladder): wasps, bears and blight from year 2, mites from year 3,
+    // robbers from year 4, worst in the summer dry spell
+    const pool=[{w:3,fn:wasp},{w:1,fn:bear},{w:1,fn:diseasedFlower}];
+    if(G.year>=3)pool.push({w:2,fn:varroa});
+    if(G.year>=4)pool.push({w:G.day>=DEARTH[0]&&G.day<=DEARTH[1]?6:2,fn:robbing});
+    if(G.season==='Summer'&&wxOn(G.day)==='clear')pool.push({w:1.5,fn:goodWeather});
     if(G.season==='Fall')pool.push({w:1.5,fn:lateBloom});
     if(G.season==='Winter')return;
     let r=Math.random()*pool.reduce((a,b)=>a+b.w,0);
@@ -480,13 +501,24 @@ function prepSwarm(){
 }
 
 // ── SPLITTING INTO A NEW HIVE ─────────────────────────────────────────────────
+// three gates (B21): a free slot under the home cap, a Full parent, an empty hive box
 function canSplit(){
     if(!owns('split'))return{ok:false,reason:'Buy Splitting in Upgrades first'};
-    if(G.hives.length>=MAX_HIVES)return{ok:false,reason:`The land can hold ${MAX_HIVES} hives at most`};
-    if(G.frad<SPLIT_REACH)return{ok:false,reason:`Needs a forage range of ${SPLIT_REACH} tiles (yours is ${G.frad})`};
-    if(G.season!=='Spring'&&G.season!=='Summer')return{ok:false,reason:'Colonies only swarm in spring and summer'};
-    if(G.bees<SPLIT_MIN_BEES)return{ok:false,reason:`Needs at least ${SPLIT_MIN_BEES} bees (you have ${G.bees})`};
+    if(G.hives.length>=homeCap())return{ok:false,reason:`The home yard holds ${homeCap()} hives. Make room for another in Upgrades`};
+    if(!(G.boxes>0))return{ok:false,reason:G.shedFound?'No empty hive box left':'No empty hive box. There may be some in the old shed'};
+    if(G.season!=='Spring'&&G.season!=='Summer')return{ok:false,reason:'Colonies only split in spring and summer'};
+    if(G.qless>0)return{ok:false,reason:'This hive has no laying queen right now'};
+    if(hiveStrength(H())<FULL_AT)return{ok:false,reason:`The hive isn't Full yet (${Math.floor(hiveStrength(H())*100)}% of ${Math.round(FULL_AT*100)}%)`};
     return{ok:true};
+}
+// the old shed: found once the bees' reach covers it, from the second year (B21, B12 "Old roof")
+function checkShed(){
+    if(G.shedFound)return;
+    const s=Object.values(G.tiles).find(t=>t.shed);if(!s)return;
+    if(G.year<2||!G.hives.some(h=>hdist(s.q,s.r,h.q,h.r)<=h.frad))return;
+    G.shedFound=true;G.boxes=(G.boxes||0)+SHED_BOXES;
+    showStory('🏚','The old shed','A roof among the flowers. Someone lived here once. Inside, under the dust, are three empty hive boxes.',
+        `Each box can hold a new hive. When a hive is Full in spring or summer, you can split it into one of these boxes.${owns('split')?'':' Splitting opens in Upgrades.'}`);
 }
 // null if tile k can take a new hive from the active hive, otherwise why not
 function siteError(k){
@@ -510,10 +542,13 @@ function doSplit(k){
     const t=G.tiles[k],parent=H(),plan=splitPlan();
     // the new hive
     const id=++G._hid;
-    const nh=makeHive(t.q,t.r,`Hive ${G.hives.length+1}`,id);
-    nh.bees=plan.n;nh.honey=plan.honey;nh.nectar=plan.nectar;
+    const nh=makeHive(t.q,t.r,nextHiveName(),id);
+    nh.bees=plan.n;nh.honey=plan.honey;nh.nectar=plan.nectar;nh.qY=G.year;
     nh.nurses=Math.max(2,Math.round(plan.n*.12));nh.processors=Math.max(1,Math.round(plan.n*.08));nh.builders=Math.max(1,Math.round(plan.n*.05));
-    nh.qMode=owns('a_queen')?'auto':parent.qMode;nh.frad=plan.n>=100?2:1;
+    nh.qMode=owns('a_queen')?'auto':parent.qMode;nh.frad=plan.n>=REACH_AT[0]?2:1;
+    nh.hist=[];histAdd(nh,`split from ${parent.name} with ${plan.n} bees.`);
+    histAdd(parent,`split. ${plan.n} bees went to found ${nh.name}.`);
+    G.boxes--;
     // the old hive
     parent.bees-=plan.n;parent.honey-=plan.honey;parent.nectar-=plan.nectar;parent.swarm=0;
     withHive(parent,rebalance);
@@ -524,8 +559,45 @@ function doSplit(k){
     checkShop();
     G._ach.sp=true;
     withHive(nh,()=>ACT.autoforage());   // give the new hive a working start
-    toast(`A new hive is founded with ${plan.n} bees.${nh.qMode==='auto'?' Its queen lays on her own (Auto).':''}`,'mile');hap([60,30,60,30,100]);
+    toast(`${nh.name} is founded with ${plan.n} bees.${nh.qMode==='auto'?' Its queen lays on her own (Auto).':''}`,'mile');hap([60,30,60,30,100]);
     G.placing=false;G.ci=G.hives.indexOf(nh);
     closePanel();
     return true;
+}
+
+// ── STORY CARDS AND THE YEAR IN REVIEW (B21 section 2.3) ──────────────────────
+// cards wait their turn: one on screen at a time
+let _storyQ=[];
+function showStory(icon,title,text,hint,listHtml){
+    if(document.querySelector('#ov-y.show')){_storyQ.push([icon,title,text,hint,listHtml]);return;}
+    $('y-icon').textContent=icon||'';$('y-title').textContent=title;$('y-body').textContent=text||'';
+    $('y-list').innerHTML=listHtml||'';$('y-hint').textContent=hint||'';$('y-hint').hidden=!hint;
+    Snd.mile();ovShow('ov-y');
+}
+// what the coming year holds, as one or two lines (never more)
+function yearAhead(){
+    const out=[],cap=homeCap();
+    if(!G.shedFound)out.push('A roof stands among the flowers two hexes out. As the colony grows, the bees will reach it.');
+    else if(G.boxes>0&&G.hives.length<cap)out.push(owns('split')?`${G.boxes} empty box${G.boxes>1?'es wait':' waits'} in the shed. Split a Full hive this spring.`:`${G.boxes} empty box${G.boxes>1?'es wait':' waits'} in the shed. Splitting opens in Upgrades.`);
+    if(G.year===3)out.push('Mites will start to show in the brood this year.');
+    else if(G.year===4)out.push('Robbers will watch the hives in the summer dry spell. Guards matter now.');
+    else if(G.hives.length>=cap){const c=capNext();out.push(c.open?`The yard is full. Room for a ${ordinal(c.to)} hive is open to buy.`:`The yard is full at ${cap}. Heal ${c.hex-c.healed} more hexes to open room for a ${ordinal(c.to)}.`);}
+    const wx=WX_YEARS[G.wxType];if(wx&&wx.hint)out.push(wx.hint);
+    return out.slice(0,3);
+}
+function yearReview(){
+    const y=G._ys||{},yr=G.year-1,hx=healedHexes();
+    const row=(l,v)=>`<div class="gm-row"><span>${l}</span><b>${v}</b></div>`;
+    let list=row('Honey made',`${Math.round(G._totH-(y.honey||0))} lb`)
+        +row('Hives',y.hives===G.hives.length?`${G.hives.length}`:`${y.hives} → ${G.hives.length}`)
+        +row('Bees now',totalBees())
+        +row('Hexes healed',`${hx}${hx>(y.healed||0)?` (+${hx-(y.healed||0)})`:''}`);
+    const sw=(G._swarmsLost||0)-(y.swarms||0),dd=(G._hivesLost||0)-(y.dead||0);
+    if(sw)list+=row('Swarms lost',sw);
+    if(dd)list+=row('Hives lost',dd);
+    list+=row('The weather',WX_YEARS[y.wx||'gentle'].name);
+    const ahead=yearAhead();
+    list+=`<div class="lv-h" style="margin-top:12px">The year ahead</div>`+ahead.map(t=>`<p class="hint" style="margin:4px 0">${t}</p>`).join('');
+    G._ys={honey:G._totH,healed:hx,hives:G.hives.length,swarms:G._swarmsLost||0,dead:G._hivesLost||0,wx:G.wxType};
+    showStory('🍯',`Year ${yr} in review`,G._colonyName?`${G._colonyName} wakes to spring.`:'The colony wakes to spring.','',list);
 }

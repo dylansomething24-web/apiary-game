@@ -1,6 +1,6 @@
 // ── CONSTANTS ─────────────────────────────────────────────────────────────────
 const S3=Math.sqrt(3),SZ=38,HS=22;
-const SEASONS=['Spring','Summer','Fall','Winter'],SLEN=[25,35,25,15],YEAR=100;
+const SEASONS=['Spring','Summer','Fall','Winter'],SLEN=[50,70,50,30],YEAR=200;   // B01: the 200-day year
 const SCOL={Spring:'#5fd07a',Summer:'#f0c838',Fall:'#e07a30',Winter:'#8ab8e8'};
 const STG=['Barren','Sparse','Recovering','Thriving'];
 const STAGE_MULT=[0.25,0.6,1,1.3];
@@ -14,14 +14,30 @@ const PROC_RATE=1.2;     // lb nectar per processor per day
 const PROC_EFF=0.75;     // nectar → honey
 const NURSE_CAP=4;       // larvae one nurse can feed
 const LARVA_COST=0.04;   // lb honey per larva per day
-const ADULT_COST=0.04,WINTER_COST=0.06;
-const FORAGE_K=0.07;     // nectar per bee per forage point per day
-const MAX_COMB_R=12;      // 469 cells
+const ADULT_COST=0.04,WINTER_COST=0.03;   // winter is twice as long now (30 days), so it costs half per day
+const FORAGE_K=0.05;     // nectar per bee per forage point per day (B21: lowered from 0.07)
+const MAX_COMB_R=9;      // 271 cells (B21: lowered from 12)
+const MAX_CELLS=3*MAX_COMB_R*(MAX_COMB_R+1)+1;
+// bees die faster instead of laying slower (B01, B21): share that dies each day
+const DEATH={forager:.025,house:.010,winter:.004};
 const TILE_SLOTS=[8,12,16,20];   // foragers one tile can feed per day, by health stage (all hives together)
 const DIST_LOSS=0.08;    // each tile beyond the first costs a forager 8% of its load (flight effort)
-const PA_RATE=1.0;       // % of a dead zone one pollinator restores per day
-const HEAL_RATE=0.006;   // daily chance per forager that its tile improves a stage
-const SPLIT_REACH=3,SPLIT_MINDIST=2,SPLIT_MAXDIST=4,SPLIT_MIN_BEES=150,SPLIT_SHARE=0.4,SPLIT_HONEY=0.3,MAX_HIVES=6;
+const PA_RATE=0.5;       // % of a dead zone one pollinator restores per day
+const HEAL_RATE=0.003;   // daily chance per forager that its tile improves a stage
+const SPLIT_MINDIST=2,SPLIT_MAXDIST=4,SPLIT_SHARE=0.25,SPLIT_HONEY=0.25;
+const FULL_AT=0.9;       // a hive is Full at 90% of its comb cap (B19)
+const REACH_AT=[80,180]; // bees for forage reach 2 and 3
+// ── THE HOME HIVE CAP (B21, B22) ──
+// Starts at 3. Each raise is unlocked by healing hexes, then bought with money (paid in parts).
+const CAP_START=3;
+const CAP_STEPS=[{hex:25,price:1500},{hex:50,price:5000},{hex:80,price:12000}];
+function capStep(n){   // the raise from n to n+1 slots
+    const i=n-CAP_START;if(i<CAP_STEPS.length)return CAP_STEPS[i];
+    const last=CAP_STEPS[CAP_STEPS.length-1],x=i-CAP_STEPS.length+1;
+    return{hex:last.hex+35*x,price:Math.round(last.price*Math.pow(2.2,x)/100)*100};
+}
+const SHED_BOXES=3;
+const HIVE_NAMES=['Bramble','Clover','Linden','Hazel','Sorrel','Willow','Thistle','Marigold','Tansy','Juniper','Aster','Yarrow','Elder','Meadowsweet','Heather','Fennel'];
 const AUTO_LAY={Spring:'overdrive',Summer:'normal',Fall:'conserve',Winter:'conserve'};
 const SITE_TYPES=['WILDFLOWER','FOREST','CLOVER','SUNFLOWER'];
 
@@ -37,6 +53,50 @@ const TD={
 };
 function lighten(c,a){const r=Math.min(255,((c>>16)&255)+a),g=Math.min(255,((c>>8)&255)+a),b=Math.min(255,(c&255)+a);return(r<<16)|(g<<8)|b;}
 
+// ── THE BLOOM CALENDAR (B01 section 2, B21 section 5) ──
+// Each flower type has its own windows: [from day, nectar multiplier]. Day 1 is the first day of spring.
+const BLOOM={
+    WILDFLOWER:[[1,1.1],[51,1.2],[80,1.1],[110,.45],[126,1.2],[156,.6],[171,0]],
+    FOREST:    [[1,1.2],[51,.7],[80,1.8],[106,.8],[110,.45],[126,.4],[171,0]],
+    CLOVER:    [[1,.8],[55,1.5],[110,.45],[126,.5],[171,0]],
+    SUNFLOWER: [[1,.4],[51,.7],[85,1.7],[110,.45],[126,.6],[156,.3],[171,0]],
+};
+const BLOOM_EVENTS=[[1,'Willow and fruit blossom'],[55,'White clover'],[80,'Linden'],[85,'Sunflowers'],[110,'The dry spell'],[126,'Goldenrod and aster'],[156,'The last asters'],[171,'Winter rest']];
+const DEARTH=[110,125];
+function bloomMult(type,d){const w=BLOOM[type];if(!w)return 0;let m=0;for(const[f,v]of w)if(d>=f)m=v;return m;}
+function bloomNow(d){let cur=BLOOM_EVENTS[0],nxt=null;for(const e of BLOOM_EVENTS){if(d>=e[0])cur=e;else{nxt=e;break;}}return{cur,nxt};}
+// ── WEATHER: spells of 2 to 6 days, and each year rolls its own pattern ──
+const WX={clear:{icon:'☀',label:'Clear',m:1},cloud:{icon:'☁',label:'Cloudy',m:.7},rain:{icon:'☂',label:'Rain',m:0},heat:{icon:'♨',label:'Heat',m:.85},cold:{icon:'❄',label:'Cold',m:0}};
+const WX_YEARS={
+    gentle:    {name:'a gentle year',      hint:'',w:{Spring:[6,3,1,0],Summer:[7,2,1,0],Fall:[6,3,1,0]}},
+    fair:      {name:'a fair year',        hint:'The old signs point to a fair year.',w:{}},
+    wetspring: {name:'a wet spring',       hint:'The old signs point to a wet spring.',w:{Spring:[3,3,5,0]}},
+    hotsummer: {name:'a hot, dry summer',  hint:'The old signs point to a hot, dry summer.',w:{Summer:[5,1,.4,4]}},
+    wetfall:   {name:'a wet fall',         hint:'The old signs point to a wet fall.',w:{Fall:[3,3,4,0]}},
+};
+const WX_BASE={Spring:[5,3,2,0],Summer:[6,2,1,1.5],Fall:[5,3,2,.3]};
+function rollYearType(y){if(y<=1)return'gentle';const ks=['fair','fair','wetspring','hotsummer','wetfall'];return ks[~~(Math.random()*ks.length)];}
+function makeWeather(y,type){
+    type=type||rollYearType(y);const out=[];const kinds=['clear','cloud','rain','heat'];
+    while(out.length<YEAR){
+        const s=seasonOf(out.length+1);
+        let k='cold';
+        if(s!=='Winter'){
+            const w=(WX_YEARS[type].w[s])||WX_BASE[s];
+            let r=Math.random()*w.reduce((a,b)=>a+b,0);k=kinds[3];
+            for(let i=0;i<4;i++){r-=w[i];if(r<=0){k=kinds[i];break;}}
+        }
+        const len=2+~~(Math.random()*5);
+        for(let i=0;i<len&&out.length<YEAR;i++)out.push(k);
+    }
+    return out;
+}
+function wxOn(d){return(G.wx&&G.wx[d-1])||'clear';}
+function wxMult(d){
+    d=d||G.day;const w=wxOn(d);
+    if(w==='heat'&&d>=DEARTH[0]&&d<=DEARTH[1])return .5;   // heat in the dry spell is worse
+    return WX[w].m;
+}
 // ── HEX MATH (pointy-top axial) ───────────────────────────────────────────────
 const DIRS=[[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
 function h2p(q,r){return{x:SZ*S3*(q+r/2),y:SZ*1.5*r};}
@@ -62,12 +122,15 @@ function makeMap(){
     const tiles={};tiles['0,0']={q:0,r:0,type:'HIVE_BOX',stage:3};
     ringCells(1).forEach(([q,r],i)=>{
         const t=i===3?pick({WATER:1,WILDFLOWER:2}):pick({WILDFLOWER:3,CLOVER:2,SUNFLOWER:1,FOREST:1});
-        tiles[hkey(q,r)]={q,r,type:t,stage:1};
+        tiles[hkey(q,r)]={q,r,type:t,stage:2};   // the meadow pocket the swarm found: the one patch still recovering
     });
     for(let R=2;R<=3;R++)ringCells(R).forEach(([q,r])=>{
         const t=pick({WILDFLOWER:4,FOREST:2,CLOVER:2,SUNFLOWER:1,DEAD_ZONE:R===2?6:7,WATER:1,STRUCTURE:R===3?1:0});
         tiles[hkey(q,r)]={q,r,type:t,stage:0};
     });
+    // the old shed: always two hexes out, with three spare hive boxes inside (B21)
+    const[sq,sr]=ringCells(2)[~~(Math.random()*12)];
+    tiles[hkey(sq,sr)]={q:sq,r:sr,type:'STRUCTURE',stage:0,shed:true};
     return tiles;
 }
 function makeFog(tiles){
@@ -88,11 +151,19 @@ function makeComb(){
 // (G.bees, G.honey, G.comb ...) through accessors, so the rest of the code reads like one hive.
 function makeHive(q,r,name,id){
     return{id,q,r,name,
-        bees:15,honey:10,nectar:0,nurses:3,processors:2,builders:1,guards:0,
+        bees:15,honey:16,nectar:0,nurses:3,processors:2,builders:1,guards:0,
         fa:{},pa:{},scouts:[],comb:makeComb(),qMode:'normal',newComb:'auto',swarm:0,frad:1,
         combLvl:0,deepDone:0,deepen:false,_dp:0,_bf:0,_df:0,_low:0,_warn:{},
         _nIn:0,_hIn:0,_born:0,_died:0,_wW:false,_w82:false,_wasLow:false,
-        sup:[],_up:false,_sbf:0,_rest:0,_log:[]};
+        sup:[],_up:false,_sbf:0,_rest:0,_log:[],
+        qY:1,qless:0,hist:[]};   // queen's year of birth, days left without a laying queen, the hive's history
+}
+// one line in a hive's history (newest first)
+function histAdd(h,txt){h.hist=h.hist||[];h.hist.unshift(`Year ${G.year}, ${G.season} ${dayInSeason(G.day)}: ${txt}`);if(h.hist.length>12)h.hist.length=12;}
+function nextHiveName(){
+    const used=new Set(G.hives.map(h=>h.name));
+    const free=HIVE_NAMES.filter(n=>!used.has(n));
+    return free.length?free[~~(Math.random()*free.length)]:`Hive ${G._hid}`;
 }
 const HFIELDS=Object.keys(makeHive(0,0,'',0)).filter(k=>!['id','q','r','name'].includes(k));
 function bindHive(g){
@@ -101,10 +172,15 @@ function bindHive(g){
 }
 function newState(){
     const tiles=makeMap();
-    const start=Object.keys(tiles).filter(k=>tiles[k].stage===1&&TD[tiles[k].type].forage).sort((a,b)=>TD[tiles[b].type].forage-TD[tiles[a].type].forage)[0];
+    const val=k=>TD[tiles[k].type].forage*bloomMult(tiles[k].type,1);
+    const start=Object.keys(tiles).filter(k=>tiles[k].stage>=1&&TD[tiles[k].type].forage).sort((a,b)=>val(b)-val(a))[0];
     const home=makeHive(0,0,'Home hive',1);
     if(start)home.fa={[start]:8};
+    home.hist=['Year 1, Spring 1: a swarm settles in a land gone quiet.'];
     return bindHive({
+        boxes:0,shedFound:false,capN:CAP_START,capPaid:0,
+        wx:makeWeather(1),wxType:'gentle',wxNext:rollYearType(2),
+        _ys:{honey:0,healed:0,hives:1,swarms:0,dead:0,wx:'gentle'},_swarmsLost:0,_hivesLost:0,
         tiles,fog:makeFog(tiles),restore:{},
         hives:[home],ci:0,_hid:1,
         hmode:'inspect',
@@ -117,9 +193,9 @@ function newState(){
     });
 }
 let G=newState();
-const TRANSIENT=['view','sel','_dt','cams','paused','ctab','placing'];
+const TRANSIENT=['view','sel','_dt','cams','paused','ctab','placing','_capv'];
 const SPEEDS=[0.5,1,2,3,6];   // 1x is half the old pace
-const SK='apiary_v7';   // v7: levels gone, the Upgrades shop in. Older saves are left behind (fresh start).
+const SK='apiary_v8';   // v8: the 200-day year, slower pace, home cap, weather and bloom. Older saves are left behind (fresh start).
 function save(){try{const o={};Object.keys(G).forEach(k=>{if(!TRANSIENT.includes(k))o[k]=G[k];});localStorage.setItem(SK,JSON.stringify(o));}catch(e){}lifeSave();}
 // lifetime record: kept under its own key, so it survives replays
 const LK='apiary_life';
@@ -155,7 +231,6 @@ function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
 function seasonOf(d){let n=d,i=0;while(i<3&&n>SLEN[i]){n-=SLEN[i];i++;}return SEASONS[i];}
 function dayInSeason(d){let n=d,i=0;while(i<3&&n>SLEN[i]){n-=SLEN[i];i++;}return n;}
 function seasonStart(s){let st=1;for(let i=0;i<SEASONS.indexOf(s);i++)st+=SLEN[i];return st;}
-function seasonMult(){return{Spring:1,Summer:1.2,Fall:.6,Winter:0}[G.season];}
 function H(){return G.hives[G.ci];}
 function hiveDist(t,h){h=h||H();return hdist(t.q,t.r,h.q,h.r);}
 function inRange(t){return hiveDist(t)<=G.frad;}
@@ -176,7 +251,7 @@ function tileYield(k){
     const water=nbrs(t.q,t.r).some(([q,r])=>{const n=G.tiles[hkey(q,r)];return n&&n.type==='WATER';});
     const flight=Math.max(.4,1-DIST_LOSS*(Math.max(1,hiveDist(t))-1));
     const tot=tileForagers(k),slots=tileSlots(k),crowd=tot>slots?slots/tot:1;
-    return d.forage*STAGE_MULT[t.stage]*FORAGE_K*seasonMult()*(water?1.1:1)*flight*crowd;
+    return d.forage*STAGE_MULT[t.stage]*FORAGE_K*bloomMult(t.type,G.day)*wxMult()*(water?1.1:1)*flight*crowd;
 }
 function hasWater(t){return nbrs(t.q,t.r).some(([q,r])=>{const n=G.tiles[hkey(q,r)];return n&&n.type==='WATER';});}
 
@@ -221,7 +296,11 @@ function nextFrontier(){
 }
 // the laying mode actually in force (Auto follows the seasons)
 function effMode(){return G.qMode==='auto'?AUTO_LAY[G.season]:G.qMode;}
-function layNow(){return G.season==='Winter'?0:LAY[effMode()];}
+function layNow(){
+    if(G.season==='Winter'||G.qless>0)return 0;
+    const r=LAY[effMode()];
+    return G.day>=seasonStart('Winter')-20?Math.ceil(r/2):r;   // every queen tapers off in late fall
+}
 // Auto queen: brood cells she can use = the most she can fill in one 21-day cycle, plus a few spare
 function autoBroodTarget(){
     const rate=layNow();if(!rate)return 0;
@@ -259,7 +338,8 @@ function econ(){
     return{nectarIn,procCap,processed,honeyIn,adultCost,larvaCost,buildRate,buildCost,canBuild,
         net:honeyIn-adultCost-larvaCost-buildCost,bs,nurseCap,fedLarvae,layRate,cap:capacity(),dpg,deepRate,deepCost};
 }
-function winterNeed(){return Math.ceil(G.bees*0.9*WINTER_COST*SLEN[3]);}
+// the bees now plus the capped brood that will hatch into the winter cluster
+function winterNeed(){let cap=0;for(const c of Object.values(G.comb))if(c.t==='b'&&!(c.d>0)&&c.a>=9)cap++;return Math.ceil((G.bees+cap)*0.9*WINTER_COST*SLEN[3]);}
 
 // ── KEEP ROLES WITHIN POPULATION ──────────────────────────────────────────────
 function rebalance(){
@@ -282,6 +362,33 @@ function rebalance(){
 function restorationPct(){
     const c=Object.values(G.tiles).filter(t=>t.type!=='HIVE_BOX'&&t.type!=='WATER'&&t.type!=='STRUCTURE');
     return c.length?c.filter(t=>t.type!=='DEAD_ZONE'&&t.stage>=2).length/c.length*100:0;
+}
+// hexes healed: flower land at Recovering or better (dead zones brought back count once they get there)
+function healedHexes(){let n=0;for(const t of Object.values(G.tiles))if(TD[t.type].forage&&t.stage>=2)n++;return n;}
+function homeCap(){return G.capN||CAP_START;}
+// the next raise of the home cap: how many hexes open it, the price, what's paid in
+function capNext(){const s=capStep(homeCap());const hx=healedHexes();return{to:homeCap()+1,hex:s.hex,price:s.price,paid:G.capPaid||0,healed:hx,open:hx>=s.hex};}
+function capPayIn(v){
+    const c=capNext();if(!c.open||!G.kp)return false;
+    v=Math.min(v,c.price-c.paid,G.kp.money);if(v<=0)return false;
+    spend('build',v);G.capPaid=(G.capPaid||0)+v;
+    if(G.capPaid>=c.price-1e-6){G.capN=c.to;G.capPaid=0;toast(`Room for a ${ordinal(c.to)} hive at home. The yard holds ${c.to} now.`,'mile');hap([60,30,60]);}
+    else toast(`Paid $${money(v)} toward room for a ${ordinal(c.to)} hive. $${money(c.price-G.capPaid)} left.`,'green');
+    return true;
+}
+function ordinal(n){return n+(['th','st','nd','rd'][(n%100>10&&n%100<14)?0:Math.min(n%10,4)%4]||'th');}
+// a hive's state (B19): Growing, Full, Ready. Strength = how much of the comb cap it fills.
+function hiveStrength(h){const cells=Object.keys(h.comb).length;return Math.min(cells/MAX_CELLS,h.bees/(MAX_CELLS*0.6));}
+function hiveCondition(h){
+    if(h.qless>0)return{t:'No laying queen',ok:false};
+    if(h.honey<1&&G.season!=='Winter')return{t:'Hungry',ok:false};
+    if(h.bees<25)return{t:'Weak',ok:false};
+    return{t:'Good',ok:true};
+}
+function queenAge(h){return Math.max(0,G.year-(h.qY||1));}
+function hiveState(h){
+    if(hiveStrength(h)<FULL_AT)return'Growing';
+    return hiveCondition(h).ok&&queenAge(h)<3?'Ready':'Full';
 }
 const LAND_AT=[0,20,40,60];   // % healed for Barren, Sparse, Recovering, Thriving
 function landRank(){const p=restorationPct();let r=0;LAND_AT.forEach((v,i)=>{if(p>=v)r=i;});return r;}
