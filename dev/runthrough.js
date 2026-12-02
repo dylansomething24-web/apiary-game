@@ -14,10 +14,14 @@ window.__runthrough=async function(opts){
     const ce=console.error;console.error=(...a)=>{errors.push(a.map(String).join(' '));ce.apply(console,a);};
     const wasPaused=G.paused;G.paused=true;
     const check=where=>{(__contract()||[]).filter(p=>p.lv==='fail').forEach(p=>contract.push(`${where}: [${p.id}] ${p.msg}`));};
+    // buttons that move the screen elsewhere are pressed last, or the rest of the screen never gets pressed
+    const NAV=new Set(['view','gomap','gohive','ctab','htab','progress','wxinfo','close','hx']);
+    const vis=b=>b.isConnected&&b.offsetParent!==null&&!b.disabled;
     const press=where=>{
         // every visible button with an action, pressed once per round
-        const bs=[...document.querySelectorAll('[data-a]')].filter(b=>b.offsetParent!==null&&!b.disabled&&!SKIP.has(b.dataset.a));
-        for(const b of bs){if(!b.isConnected)continue;const a=b.dataset.a;pressed[a]=(pressed[a]||0)+1;
+        const all=[...document.querySelectorAll('[data-a]')].filter(b=>vis(b)&&!SKIP.has(b.dataset.a));
+        const bs=all.filter(b=>!NAV.has(b.dataset.a)).concat(all.filter(b=>NAV.has(b.dataset.a)));
+        for(const b of bs){if(!vis(b))continue;const a=b.dataset.a;pressed[a]=(pressed[a]||0)+1;
             try{b.click();}catch(e){errors.push(`${where} ${a}: ${e.stack||e}`);}
             document.querySelectorAll('.ov.show').forEach(o=>{if(o.id!=='ov-g')o.classList.remove('show');});
         }
@@ -28,8 +32,13 @@ window.__runthrough=async function(opts){
             for(let mi=0;mi<G.maps.length;mi++){
                 goMap(mi);
                 for(const v of['map','hive','colony','house','shop']){
-                    try{setView(v);renderAll();}catch(e){errors.push(`view ${v}: ${e.stack||e}`);}
-                    press(`map ${G.maps[mi].id} view ${v}`);
+                    const show=()=>{try{if(G.mi!==mi)goMap(mi);setView(v);renderAll();}catch(e){errors.push(`view ${v}: ${e.stack||e}`);}};
+                    show();
+                    // every sub-tab of this view (the Colony and Honey House tabs)
+                    const tabs=[...document.querySelectorAll('[data-a="ctab"],[data-a="htab"]')].filter(vis).map(b=>[b.dataset.a,b.dataset.v]);
+                    if(!tabs.length)press(`map ${G.maps[mi].id} view ${v}`);
+                    for(const[a,val]of tabs){show();G[a]=val;renderAll();press(`map ${G.maps[mi].id} view ${v} tab ${val}`);}
+                    show();
                     if(v==='map'){
                         // one panel for each kind of thing on the map
                         const kinds={};Object.entries(G.tiles).forEach(([k,t])=>{const key=t.type+(isMill(k)?'mill':'')+(t.res?'res':'');if(!kinds[key])kinds[key]=k;});
