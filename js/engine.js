@@ -394,7 +394,7 @@ function econ(){
     const dpg=deepening();
     const deepRate=dpg&&!winter?G.builders*DEEP_RATE:0;
     const deepCost=dpg?DEEP_COST[G.combLvl]:0;
-    const buildRate=(!dpg&&canBuild)?G.builders*BUILD_RATE:0;
+    const buildRate=(!dpg&&canBuild&&!winter)?G.builders*BUILD_RATE:0;
     const buildCost=buildRate*cellCost()+deepRate*deepCost;
     const layRate=layNow();
     return{nectarIn,procCap,processed,honeyIn,adultCost,larvaCost,buildRate,buildCost,canBuild,

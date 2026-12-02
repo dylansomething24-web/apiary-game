@@ -141,7 +141,7 @@ function hiveDay(){
             }
             if(G._dp>2)G._dp=2;
         }
-    }else if(G.builders>0){
+    }else if(G.builders>0&&G.season!=='Winter'){   // comb isn't drawn in winter, same as deepening (the harness caught winter comb eating the winter stores)
         G._bf+=G.builders*BUILD_RATE;
         const cc=cellCost();
         while(G._bf>=1&&G.honey>=cc){

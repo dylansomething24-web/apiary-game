@@ -30,6 +30,9 @@ T('hive','the first 30 days run clean',()=>{__fresh();ok(days(30,true),'colony d
 T('hive','a year runs clean every day',()=>{__fresh();for(let i=0;i<YEAR;i++){__autoDay();tick();if(!hiveCount())break;clean();}});
 T('hive','honey is never negative after starving',()=>{__fresh();G.honey=0.1;G.fa={};days(5);ok(G.honey>=0,'honey '+G.honey);clean();});
 T('hive','the queen does not lay in winter',()=>{__fresh();goTo(seasonStart('Winter')+1);G.comb['1,0']={t:'b',a:-1};const e=broodStats().eggs;tick();eq(broodStats().eggs,e,'eggs laid in winter');});
+// harness 2026-12-01 (seed 1014): builders drew 34 cells in winter and the colony starved in spring
+T('hive','no comb is drawn in winter',()=>{__fresh();goTo(seasonStart('Winter')+1);G.honey=100;G.builders=5;G.bees=60;const c=Object.keys(G.comb).length;
+    for(let i=0;i<10;i++)hiveDay();eq(Object.keys(G.comb).length,c,'cells drawn in winter');eq(econ().buildRate,0,'econ still counts building');});
 T('hive','a new cell costs its draw price plus every deepening',()=>{__fresh();
     G.combLvl=0;near(cellCost(),CELL_COST,1e-9,'level 0');
     G.combLvl=3;near(cellCost(),CELL_COST+DEEP_COST[0]+DEEP_COST[1]+DEEP_COST[2],1e-9,'level 3');});

@@ -13,7 +13,10 @@ window.__autoDay=function(opts){
         // fall, short of the winter stores: brace. Lay less, stop building, everyone forages (what the warnings tell a player)
         if(G.season==='Fall'&&G.honey<winterNeed()*1.3){
             if(owns('qmodes')&&!owns('a_queen')&&G.qMode!=='auto')G.qMode='conserve';
-            if(!jobAuto('builders')){G.builders=0;}G.deepen=false;
+            // ...unless the comb is what's full: then builders draw storage so the nectar has somewhere to go
+            const full=(G.honey+G.nectar)/Math.max(1,capacity())>0.85;
+            if(!jobAuto('builders')&&!full){G.builders=0;}G.deepen=false;
+            if(full&&!jobAuto('builders')&&G.honey>20&&G.builders<4){freeBees(4);G.builders=Math.min(4,G.builders+idle());}
             if(!jobAuto('foragers')&&idle()>0)ACT.autoforage();
         }
     }))));
