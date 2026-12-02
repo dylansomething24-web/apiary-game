@@ -16,13 +16,14 @@ window.__runthrough=async function(opts){
     const check=where=>{(__contract()||[]).filter(p=>p.lv==='fail').forEach(p=>contract.push(`${where}: [${p.id}] ${p.msg}`));};
     // buttons that move the screen elsewhere are pressed last, or the rest of the screen never gets pressed
     const NAV=new Set(['view','gomap','gohive','ctab','htab','progress','wxinfo','close','hx']);
-    const vis=b=>b.isConnected&&b.offsetParent!==null&&!b.disabled;
+    // (SVG shapes have no offsetParent, so they count as visible when they take up room on screen)
+    const vis=b=>b.isConnected&&!b.disabled&&(b.offsetParent!==null||(b instanceof SVGElement&&b.getBoundingClientRect().width>0));
     const press=where=>{
         // every visible button with an action, pressed once per round
         const all=[...document.querySelectorAll('[data-a]')].filter(b=>vis(b)&&!SKIP.has(b.dataset.a));
         const bs=all.filter(b=>!NAV.has(b.dataset.a)).concat(all.filter(b=>NAV.has(b.dataset.a)));
         for(const b of bs){if(!vis(b))continue;const a=b.dataset.a;pressed[a]=(pressed[a]||0)+1;
-            try{b.click();}catch(e){errors.push(`${where} ${a}: ${e.stack||e}`);}
+            try{b.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));}catch(e){errors.push(`${where} ${a}: ${e.stack||e}`);}
             document.querySelectorAll('.ov.show').forEach(o=>{if(o.id!=='ov-g')o.classList.remove('show');});
         }
         check(where);

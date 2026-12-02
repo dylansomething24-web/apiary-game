@@ -68,6 +68,14 @@ T('hive','live brood never leaves with the removed frames',()=>{__fresh();goTo(6
     ok(doSplit(siteFor()));const left=live.filter(k=>!p.comb[k]);
     // cells that were live and are gone must be ones whose brood moved to the split (they were emptied first)
     ok(left.length<=Math.floor(live.length*SPLIT_SHARE)+1,`${left.length} live cells removed`);});
+// harness 2026-12-01 (seed 1000): a new hive held 154 lb in 123 lb of comb
+T('hive','a split never leaves either hive holding more than its comb',()=>{
+    for(let i=0;i<20;i++){__fresh();goTo(60);fullHive();unlockSplits();G.combLvl=i%4;H().honey=withHive(H(),capacity)-1;
+        const p=H();ok(doSplit(siteFor()),'split');const nh=G.hives[1];
+        [p,nh].forEach(h=>withHive(h,()=>ok(G.honey+G.nectar<=capacity()+1e-6,`${h.name} holds ${G.honey.toFixed(1)} in ${capacity()} (level ${G.combLvl})`)));}});
+// harness 2026-12-01 (seed 1006): a dying hive with scouts out had more bees on jobs than bees
+T('hive','scouts come home when a hive runs short of bees',()=>{__fresh();goTo(10);G.bees=40;
+    const k=Object.keys(G.fog).find(x=>scoutable(x));ok(sendTrip(k,6),'trip');G.bees=3;rebalance();ok(occupied()<=G.bees,`${occupied()} on jobs, ${G.bees} bees`);});
 T('hive','no splits after the dry spell starts',()=>{__fresh();goTo(SPLIT_LAST);fullHive();unlockSplits();ok(!canSplit().ok,'split allowed on day '+G.day);});
 T('hive','no splits in fall or winter',()=>{__fresh();fullHive();unlockSplits();goTo(seasonStart('Fall')+1);ok(!canSplit().ok,'fall');goTo(seasonStart('Winter')+1);ok(!canSplit().ok,'winter');});
 T('hive','a split needs a box, a Full hive and room',()=>{__fresh();goTo(60);unlockSplits();ok(!canSplit().ok,'split from a small hive');

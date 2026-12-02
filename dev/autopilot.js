@@ -4,7 +4,11 @@
 //   __autoDay(opts) → plays one day's decisions (call before tick())
 window.__autoDay=function(opts){
     opts=opts||{};
-    G.maps.forEach((m,mi)=>withMap(mi,()=>G.hives.slice().forEach(h=>withHive(h,()=>manageHive({deepen:true,proc:'full',buy:opts.buy})))));
+    G.maps.forEach((m,mi)=>withMap(mi,()=>G.hives.slice().forEach(h=>withHive(h,()=>{
+        manageHive({deepen:true,proc:'full',buy:opts.buy});
+        // a hungry hive stops drawing comb (wax costs honey) and sends the builders out to forage
+        if(G.honey<5&&G.season!=='Winter'&&G.builders>0&&!jobAuto('builders')){G.builders=0;G.deepen=false;if(!jobAuto('foragers'))ACT.autoforage();}
+    }))));
     const k=G.kp;if(!k)return;
     withMap(0,()=>{
         G.hives.slice().forEach(h=>withHive(h,()=>{
