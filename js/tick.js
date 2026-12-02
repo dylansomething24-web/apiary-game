@@ -110,6 +110,9 @@ function hiveDay(){
 
     // Auto queen resizes the brood area for the season
     tuneBrood();
+    // storage cells that became brood (Auto queen in spring, or painted) take their share of the deepening
+    // progress with them, so a level can't be finished early by painting cells (the contract caught deepDone > cells)
+    {const n=combCount('s');if(G._sN&&n<G._sN)G.deepDone=Math.floor((G.deepDone||0)*n/G._sN);G.deepDone=Math.min(G.deepDone||0,n);G._sN=n;}
 
     // Nurses feed larvae (costs honey); unfed larvae die
     const larvaeCells=Object.values(G.comb).filter(c=>c.t==='b'&&!(c.d>0)&&c.a>=3&&c.a<=8);
@@ -561,18 +564,20 @@ function splitComb(parent,nBrood){
     const keys=['0,0'];for(let R=1;keys.length<want&&R<=MAX_COMB_R;R++)ringCells(R).forEach(([q,r])=>{if(keys.length<want)keys.push(hkey(q,r));});
     const src=Object.values(parent.comb).filter(c=>c.t==='b'&&!(c.d>0)&&c.a>=0).sort((a,b)=>b.a-a.a).slice(0,nBrood);
     const nb=Math.max(src.length+6,Math.round((keys.length-1)*0.5));   // brood room for the queen, the rest is storage
-    const comb={'0,0':{t:'q',a:-1}};
-    keys.slice(1).forEach((k,i)=>{comb[k]=i<nb?{t:'b',a:i<src.length?src[i].a:-1}:{t:'s',a:-1};});
-    src.forEach(c=>{c.a=-1;});
-    // the frames leave the parent (Dylan 2026-11-27): it loses as many brood and storage cells as the split got,
-    // outermost first, never the queen or a cell with live brood, and has to draw them again at full price
-    const give={b:nb,s:keys.length-1-nb};
+    const ages=src.map(c=>c.a);src.forEach(c=>{c.a=-1;});
+    // the frames leave the parent (Dylan 2026-11-27): outermost first, never the queen or a cell with live brood.
+    // The parent has to draw them again at full price.
+    const give={b:nb,s:keys.length-1-nb},took={b:0,s:0};
     const free=()=>Object.entries(parent.comb).filter(([k,c])=>k!=='0,0'&&c.t!=='q'&&!(c.t==='b'&&c.a>=0))
         .sort((a,b)=>kdist(b[0])-kdist(a[0]));
-    free().forEach(([k,c])=>{if(give[c.t]>0){give[c.t]--;delete parent.comb[k];}});
+    free().forEach(([k,c])=>{if(give[c.t]>0){give[c.t]--;took[c.t]++;delete parent.comb[k];}});
     // not enough empty brood cells (the rest hold live brood): the shortfall comes out of storage, then any brood left
     let left=give.b+give.s;
-    free().forEach(([k])=>{if(left>0){left--;delete parent.comb[k];}});
+    free().forEach(([k,c])=>{if(left>0){left--;took[c.t]++;delete parent.comb[k];}});
+    // the new hive gets exactly the cells that left: brood as brood (with the moved brood in it), storage as storage,
+    // so the honey room on both sides adds up to what it was (the contract caught a split holding more than its comb)
+    const nbr=Math.max(took.b,ages.length),comb={'0,0':{t:'q',a:-1}};
+    keys.slice(1,1+nbr+took.s).forEach((k,i)=>{comb[k]=i<nbr?{t:'b',a:i<ages.length?ages[i]:-1}:{t:'s',a:-1};});
     return comb;
 }
 function doSplit(k){
@@ -592,14 +597,16 @@ function doSplit(k){
     G.boxes--;
     // the old hive
     parent.bees-=plan.n;parent.honey-=plan.honey;parent.nectar-=plan.nectar;parent.swarm=0;
-    // honey sitting in the frames that left goes with them
-    withHive(parent,()=>{G.deepDone=Math.min(G.deepDone||0,combCount('s'));const over=G.honey+G.nectar-capacity();
-        if(over>0){const m=Math.min(over,G.honey);G.honey-=m;nh.honey+=m;}});
+    withHive(parent,()=>{G.deepDone=Math.min(G.deepDone||0,combCount('s'));});
     withHive(parent,rebalance);
     // the tile becomes a hive; foragers working it have to go
     t.was={type:t.type,stage:t.stage};t.type='HIVE_BOX';t.stage=3;delete G.restore[k];
     G.hives.forEach(h=>{delete h.fa[k];delete h.pa[k];});
     G.hives.push(nh);
+    // honey sitting in the frames that left goes with them; whatever the new comb can't hold stays with the parent
+    const room=h=>withHive(h,()=>capacity()-G.honey-G.nectar);
+    let m=Math.min(Math.max(0,-room(parent)),Math.max(0,room(nh)));parent.honey-=m;nh.honey+=m;
+    m=Math.min(Math.max(0,-room(nh)),Math.max(0,room(parent)),nh.honey);nh.honey-=m;parent.honey+=m;
     checkShop();
     G._ach.sp=true;
     withHive(nh,()=>ACT.autoforage());   // give the new hive a working start

@@ -6,6 +6,7 @@ const [seed,days=200,every=5,from=0]=process.argv.slice(2).map(Number);
 const g=loadGame({seed});
 console.log(g.run(`(function(){__fresh();const L=[];
 for(let d=0;d<${days};d++){__autoDay();tick();
+  if(hiveCount()&&d%50===49)__roundTrip();   // same steps as check.js, so a seed replays the same game
   const dead=!hiveCount();
   if(d>=${from}&&(d%${every}===0||dead)){
     const e=withMap(0,()=>econ());

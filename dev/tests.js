@@ -76,6 +76,12 @@ T('hive','a split never leaves either hive holding more than its comb',()=>{
 // harness 2026-12-01 (seed 1006): a dying hive with scouts out had more bees on jobs than bees
 T('hive','scouts come home when a hive runs short of bees',()=>{__fresh();goTo(10);G.bees=40;
     const k=Object.keys(G.fog).find(x=>scoutable(x));ok(sendTrip(k,6),'trip');G.bees=3;rebalance();ok(occupied()<=G.bees,`${occupied()} on jobs, ${G.bees} bees`);});
+// harness 2026-12-01 (seed 1011): spring brood room left deepDone above the storage cells, so a level could finish early
+T('hive','turning storage into brood can\'t finish a deepening level early',()=>{__fresh();goTo(60);fullHive();G.qMode='normal';
+    const s=combCount('s');G.deepDone=s-60;G.deepen=true;G.builders=0;hiveDay();   // a day with no deepening, so the hive knows its cells
+    // paint all but 20 storage cells as brood, as a player could, then deepen one more day
+    let n=0;for(const[k,c]of Object.entries(G.comb))if(c.t==='s'&&n<s-20){G.comb[k]={t:'b',a:-1};n++;}
+    const lvl=G.combLvl;G.builders=1;G.honey=200;hiveDay();eq(G.combLvl,lvl,'level finished by painting');ok(G.deepDone<=combCount('s'),'deepDone above storage');});
 T('hive','no splits after the dry spell starts',()=>{__fresh();goTo(SPLIT_LAST);fullHive();unlockSplits();ok(!canSplit().ok,'split allowed on day '+G.day);});
 T('hive','no splits in fall or winter',()=>{__fresh();fullHive();unlockSplits();goTo(seasonStart('Fall')+1);ok(!canSplit().ok,'fall');goTo(seasonStart('Winter')+1);ok(!canSplit().ok,'winter');});
 T('hive','a split needs a box, a Full hive and room',()=>{__fresh();goTo(60);unlockSplits();ok(!canSplit().ok,'split from a small hive');

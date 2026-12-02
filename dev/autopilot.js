@@ -8,6 +8,14 @@ window.__autoDay=function(opts){
         manageHive({deepen:true,proc:'full',buy:opts.buy});
         // a hungry hive stops drawing comb (wax costs honey) and sends the builders out to forage
         if(G.honey<5&&G.season!=='Winter'&&G.builders>0&&!jobAuto('builders')){G.builders=0;G.deepen=false;if(!jobAuto('foragers'))ACT.autoforage();}
+        // spring: a queen held back last fall goes back to her normal pace
+        if(G.season==='Spring'&&G.qMode==='conserve'&&!owns('a_queen'))G.qMode='normal';
+        // fall, short of the winter stores: brace. Lay less, stop building, everyone forages (what the warnings tell a player)
+        if(G.season==='Fall'&&G.honey<winterNeed()*1.3){
+            if(owns('qmodes')&&!owns('a_queen')&&G.qMode!=='auto')G.qMode='conserve';
+            if(!jobAuto('builders')){G.builders=0;}G.deepen=false;
+            if(!jobAuto('foragers')&&idle()>0)ACT.autoforage();
+        }
     }))));
     const k=G.kp;if(!k)return;
     withMap(0,()=>{

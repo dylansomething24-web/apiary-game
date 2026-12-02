@@ -184,7 +184,7 @@ function makeHive(q,r,name,id){
     return{id,q,r,name,
         bees:15,honey:16,nectar:0,nurses:3,processors:2,builders:1,guards:0,
         fa:{},pa:{},scouts:[],comb:makeComb(),qMode:'normal',newComb:'auto',swarm:0,frad:1,
-        combLvl:0,deepDone:0,deepen:false,_dp:0,_bf:0,_df:0,_low:0,_warn:{},
+        combLvl:0,deepDone:0,_sN:0,deepen:false,_dp:0,_bf:0,_df:0,_low:0,_warn:{},
         _nIn:0,_hIn:0,_born:0,_died:0,_wW:false,_w82:false,_wasLow:false,
         sup:[],_up:false,_sbf:0,_rest:0,_log:[],
         qY:1,qless:0,hist:[]};   // queen's year of birth, days left without a laying queen, the hive's history
@@ -410,6 +410,8 @@ function rebalance(){
     while(over>0){
         let k=biggest(G.fa);if(k){if(--G.fa[k]<=0)delete G.fa[k];over--;continue;}
         k=biggest(G.pa);if(k){if(--G.pa[k]<=0)delete G.pa[k];over--;continue;}
+        // scouts come home too (the contract caught a dying hive with more bees on jobs than bees)
+        const sc=G.scouts.find(s=>s.n>0);if(sc){if(--sc.n<=0)G.scouts.splice(G.scouts.indexOf(sc),1);over--;continue;}
         if(G.builders>0){G.builders--;over--;continue;}
         if(G.guards>0){G.guards--;over--;continue;}
         if(G.processors>1){G.processors--;over--;continue;}
