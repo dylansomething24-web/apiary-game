@@ -26,12 +26,14 @@ function renderSupers(){
     const cap=capacity(),bf=cap?(G.honey+G.nectar)/cap*100:0,bs=broodStats(),winter=G.season==='Winter';
     let h='';
     if(k.guide<GUIDE.length)h+=`<section class="card guide"><b>Next step</b><span>${GUIDE[k.guide]}</span></section>`;
-    h+=`<section class="card"><h3>${H().name} <span class="sub">brood box</span></h3>
+    h+=`<section class="card"><h3>${H().name} <span class="sub">${G.deeps} deep box${G.deeps>1?"es":""}</span></h3>
       <div class="kv"><span>Bees</span><b>${G.bees}</b></div>
-      <div class="kv"><span>Brood box stores</span><b class="${bf>=90?'good':''}">${~~bf}%</b></div>${bar(bf,bf>=90?'greenbar':'')}
+      <div class="kv"><span>Stores in the deeps</span><b class="${bf>=90?'good':''}">${~~bf}%</b></div>${bar(bf,bf>=90?'greenbar':'')}
       <div class="kv"><span>Brood</span><b>${bs.total} cells</b></div>
-      <p class="hint">${G.sup.length?(G._up?`The bees are up in the supers. ${Math.floor(G.bees*SUP_CREW)} of them build there${winter?' slowly, for winter':''}.`:`The bees move up when the brood box is ${SUP_UP*100}% full.`):'No supers on this hive yet.'} They never take the honey they need for winter.</p>
-      ${btn('Look inside the brood box','view','data-v="hive"','wide ghost')}
+      <div class="kv"><span>Deep boxes</span><b>${G.deeps} of ${MAX_DEEPS} · comb ${Object.keys(G.comb).length} / ${combMax()} cells</b></div>
+      ${deepButton()}
+      <p class="hint">${G.sup.length?(G._up?`The bees are up in the supers. ${Math.floor(G.bees*SUP_CREW)} of them build there${winter?' slowly, for winter':''}.`:`The bees move up when the deeps are ${SUP_UP*100}% full.`):'No supers on this hive yet.'} They never take the honey they need for winter.</p>
+      ${btn('Look inside the deeps','view','data-v="hive"','wide ghost')}
     </section>`;
     // the stack, top box first
     h+=`<section class="card"><h3>Supers <span class="sub">${G.sup.length} / ${MAX_SUP} · ${f1(supHoney())} lb</span></h3>`;
@@ -40,10 +42,10 @@ function renderSupers(){
         const s=G.sup[i];
         if(s){
             const c=supCap(s),pc=c?s.honey/c*100:0;
-            h+=`<div class="supbox"><div class="row-top"><span class="rname">Super ${i+1} <span class="lvtag">${supLevelName(s)}</span></span><span class="rnum">${~~pc}%</span></div>
+            h+=`<div class="supbox"><div class="row-top"><span class="rname">Super ${i+1} <span class="lvtag">${supLevelName(s)}</span>${s.fr?'':' <span class="lvtag">no frames</span>'}</span><span class="rnum">${~~pc}%</span></div>
               ${superSVG(s)}
               <div class="rdesc">${f1(s.honey)} / ${f1(c)} lb honey · ${supWork(s)}</div>
-              ${winter?'':btn('Pull this super','suppull',`data-i="${i}"`,'wide'+(supFull(s)?'':' ghost'))}</div>`;
+              ${winter?'':`<div class="pair">${s.fr?btn('Pull this super','suppull',`data-i="${i}"`,'wide'+(supFull(s)&&harvestOpen()?'':' ghost')):''}${btn(`Cut the comb (${f1(s.honey)} lb)`,'cutcomb',`data-i="${i}" ${s.honey>=0.5?'':'disabled'}`,'wide'+(supFull(s)&&!harvestOpen()?'':' ghost'))}</div>`}</div>`;
         }else if(i===G.sup.length){
             const st=k.st,opts=[['u','Undrawn',st.u],['d','Drawn',st.d],['l1','L1',st.l1],['l2','L2',st.l2]];
             h+=`<div class="supbox empty"><div class="rname">Empty slot</div>`+
@@ -52,9 +54,10 @@ function renderSupers(){
                :boxesStored()?btn('Put on a super','suppick',`data-i="${i}"`,'wide'):'<p class="hint">No spare supers in the Storehouse.</p>')+`</div>`;
         }
     }
-    const full=G.sup.filter(s=>supFull(s)).length;
-    if(full&&!winter)h+=btn(`Pull all full supers (${full})`,'suppullall','','wide');
-    h+=`</section>`;
+    const full=G.sup.filter(s=>supFull(s)&&s.fr).length;
+    if(full&&!winter&&harvestOpen())h+=btn(`Pull all full supers (${full})`,'suppullall','','wide');
+    h+=`<p class="hint">${harvestOpen()?'Pulled supers go to the Honey House and keep their comb.':`Until there's a Honey House and ${HARVEST_HIVES} hives, cutting the comb is the only harvest: it sells as rough comb, and the bees draw it again.`} A super needs a set of frames to be pulled.</p></section>`;
+    h+=feedCard();
     const st=k.st;
     h+=`<section class="card"><h3>Storehouse <span class="sub">shelf ${shelfUsed()} / ${k.shelf}</span></h3>
       <div class="kv"><span>Undrawn · Drawn · L1 · L2</span><b>${st.u} · ${st.d} · ${st.l1} · ${st.l2}</b></div>
@@ -64,8 +67,85 @@ function renderSupers(){
     $('sbody').innerHTML=h;
 }
 
+// adding a deep box to the active hive (B27 section 4)
+function deepError(){
+    if(G.deeps>=MAX_DEEPS)return`${MAX_DEEPS} deep boxes is as big as a hive gets`;
+    if(G.season==='Winter')return'The hives stay closed in winter';
+    if(!(G.boxes>0))return'No empty deep box. Build one at the workbench, or order one from Halloran';
+    return null;
+}
+function addDeep(){
+    const e=deepError();if(e){toast(e,'warn');return false;}
+    G.boxes--;G.deeps++;histAdd(H(),`got a ${ordinal(G.deeps)} deep box.`);
+    toast(`${H().name} has ${G.deeps} deep boxes now: room for ${combMax()-1} cells of comb.`,'green');
+    return true;
+}
+function deepButton(){
+    const e=deepError(),full=Object.keys(G.comb).length>=combMax();
+    return G.deeps>=MAX_DEEPS?'':`${btn('Add a deep box','adddeep',e?'disabled':'','wide'+(full?'':' ghost'))}<p class="hint">${e?e+'.':full?'Every cell in the deeps is drawn. Another box gives the bees room, so they don\'t swarm.':'A bigger hive holds more bees and more winter honey, and fills the supers later.'}</p>`;
+}
+// feeding sugar syrup to the active hive (B27 section 6)
+function feedCard(){
+    const k=K(),need=springNeed(),have=G.honey+(G.feed||0),short=Math.max(0,Math.ceil(need-have)),winter=G.season==='Winter';
+    return`<section class="card"><h3>Feeding <span class="sub">${k.sugar} gallon${k.sugar===1?'':'s'} of syrup on hand</span></h3>
+      <div class="kv"><span>Stores for winter</span><b class="${short?'warn':'good'}">${f1(have)} of about ${need} lb</b></div>
+      ${G.feed>0?`<div class="kv"><span>Syrup in the feeder</span><b>${f1(G.feed)} lb</b></div>`:''}
+      <div class="pair">${[1,2].map(n=>btn(`Feed ${n} gallon${n>1?'s':''}`,'feed',`data-n="${n}" ${!winter&&k.sugar>=n?'':'disabled'}`,'wide'+(short?'':' ghost'))).join('')}</div>
+      <p class="hint">${winter?'No feeding in winter. ':''}A gallon is about ${FEED_LB} lb of stores, taken in over a few days.${k.radio?' Order sugar from Halloran under Rowan.':' Sugar comes from Halloran once the radio works.'}</p></section>`;
+}
+
+// ── ROWAN (B27, B28, B29): jobs, the wreck, the radio, Halloran, the Honey House ──
+function renderRowan(){
+    const k=K(),st=k.st;let h='';
+    // what he's doing, and what's next
+    h+=`<section class="card"><h3>Rowan <span class="sub">one job at a time</span></h3>
+      <div class="kv"><span>Now</span><b>${k.job?`${RJOB[k.job.t].name} · ${k.job.left} day${k.job.left>1?'s':''} left`:'Free'}</b></div>
+      ${k.job?btn('Stop this job (boards come back)','rjdrop','data-i="-1"','wide ghost'):''}
+      ${k.jq.map((j,i)=>`<div class="frow"><div class="fi"><div class="rname">Next: ${RJOB[j.t].name}</div><div class="rdesc">${RJOB[j.t].days} day${RJOB[j.t].days>1?'s':''}</div></div><div class="fs">${btn('Drop','rjdrop',`data-i="${i}"`,'buybtn')}</div></div>`).join('')}
+      <p class="hint">Anything at a hive is instant. Salvaging, building and repairs take Rowan's days. He can have ${RJOB_QUEUE} jobs waiting.</p></section>`;
+    // the wreck
+    const sErr=jobError('salvage');
+    h+=`<section class="card"><h3>The wreck of the <i>Seedling</i></h3>
+      <div class="kv"><span>Boards left in it</span><b>${k.wreck.boards}</b></div><div class="kv"><span>Parts left in it</span><b>${k.wreck.parts}</b></div>
+      ${btn(`Salvage (${RJOB.salvage.days} days, about ${SALVAGE_BOARDS} boards and a part)`,'rjob',`data-t="salvage" ${sErr?'disabled':''}`,'wide')}
+      ${!sErr?'':`<p class="hint">${sErr}.</p>`}
+      <p class="hint">There's only so much in the wreck. Spend it carefully: the radio, then boxes.</p></section>`;
+    // the workbench
+    const row=(t,what)=>{const J=RJOB[t],e=jobError(t);return`<div class="frow"><div class="fi"><div class="rname">${J.name}</div><div class="rdesc">${J.boards} boards${J.parts?`, ${J.parts} parts`:''} · ${J.days} day${J.days>1?'s':''} · ${what}</div></div>
+      <div class="fs">${btn('Queue','rjob',`data-t="${t}" ${e?'disabled':''}`,'buybtn')}</div></div>`;};
+    h+=`<section class="card"><h3>Workbench <span class="sub">${st.boards} boards · ${st.parts} parts</span></h3>
+      ${k.radio?'':row('radio','reach Halloran in orbit')}
+      ${row('deep','more room for a hive, or a box for a split')}
+      ${row('super','a box above the hive for honey')}
+      ${row('frames','lets a super be harvested and keep its comb')}
+      <div class="kv"><span>Empty deep boxes</span><b>${G.boxes||0}</b></div>
+      <div class="kv"><span>Spare supers · sets of frames</span><b>${boxesStored()} · ${st.fr}</b></div></section>`;
+    // Halloran
+    if(!k.radio)h+=`<section class="card"><h3>The radio <span class="sub">dead</span></h3><p class="desc">The ship's radio needs ${RJOB.radio.boards} boards and ${RJOB.radio.parts} parts, and ${RJOB.radio.days} days of Rowan's time. Until it works, there's nobody to sell to and nothing to buy.</p></section>`;
+    else{
+        h+=`<section class="card"><h3>Halloran <span class="sub">${cr(k.money)}</span></h3>
+          <div class="kv"><span>Rough comb waiting</span><b>${f1(k.comb)} lb</b></div>
+          ${btn(`Sell it for ${cr(k.comb*COMB_PRICE)}`,'combsell',k.comb>=0.1?'':'disabled','wide')}
+          <p class="hint">Rough comb is ${COMB_PRICE} cr a pound. Cut it from a super on the Supers screen. The comb is lost, and the bees have to draw it again.</p>
+          <div class="lv-h">Send down by drop pod (${POD_DAYS} days)</div>
+          ${Object.entries(ORDER).map(([t,O])=>`<div class="frow"><div class="fi"><div class="rname">${O.name}</div><div class="rdesc">${cr(O.price)} a ${O.unit}</div></div>
+            <div class="fs">${btn('Order','order',`data-t="${t}" ${k.money>=O.price?'':'disabled'}`,'buybtn')}</div></div>`).join('')}
+          ${k.orders.length?k.orders.map(o=>`<div class="kv"><span>On the way: ${o.n} ${ORDER[o.t].name.toLowerCase()}</span><b>${o.days} day${o.days>1?'s':''}</b></div>`).join(''):''}
+        </section>`;
+    }
+    h+=`<section class="card"><h3>Sugar syrup <span class="sub">${k.sugar} gallon${k.sugar===1?'':'s'}</span></h3>
+      <p class="hint">Feed it on the Supers screen, any season but winter. A gallon is about ${FEED_LB} lb of stores. Each hive says in fall if it's short for winter.</p></section>`;
+    // the Honey House
+    if(!k.hh)h+=`<section class="card"><h3>The Honey House <span class="sub">${cr(HH_PRICE)}</span></h3>
+      <p class="desc">Fix up the <i>Seedling</i>'s hold with parts from Halloran. With it, and ${HARVEST_HIVES} hives, the real harvest opens: supers are extracted and keep their comb.</p>
+      ${btn(`Fix it up (${cr(HH_PRICE)})`,'buyhouse',k.radio&&k.money>=HH_PRICE?'':'disabled','wide')}
+      ${k.radio?'':'<p class="hint">Needs the radio first.</p>'}</section>`;
+    else if(!harvestOpen())h+=`<section class="card"><h3>The Honey House</h3><p class="note warn">Harvest opens with ${HARVEST_HIVES} hives. You have ${hiveCount()}.</p></section>`;
+    return h;
+}
+
 // ── HONEY HOUSE ───────────────────────────────────────────────────────────────
-const HTABS=[['floor','Floor'],['store','Storehouse'],['goods','Goods'],['town','Town'],['ledger','Ledger']];
+const HTABS=[['rowan','Rowan'],['floor','Floor'],['store','Storehouse'],['goods','Goods'],['town','Town'],['ledger','Ledger']];
 let _fsel=null,_fmove=null,_coopLb=0,_debtV=0,_lastHtab='';
 const ABBR={in:'In',out:'Out',unc:'Uncap',ext:'Extract',tank:'Tank',bot:'Bottle',melt:'Melt',cand:'Candle',belt:''};
 const FCOL={in:'#2c4a6a',out:'#2c5a3a',unc:'#5a4a22',ext:'#6a5418',tank:'#7a5a10',bot:'#5a3a1a',melt:'#4a3a2a',cand:'#5a2a3a',belt:'#2a2a24'};
@@ -107,13 +187,13 @@ function renderFloorSel(){
     const c=k.fl.c[key];
     if(_fmove)return`<section class="card"><h3>Moving the ${MACH[k.fl.c[_fmove].k]?MACH[k.fl.c[_fmove].k].name.toLowerCase():'piece'}</h3><p class="hint">Tap an empty space.</p>${btn('Cancel','flmove','data-c="1"','wide ghost')}</section>`;
     if(!c){
-        let h=`<section class="card"><h3>Empty space</h3><p class="hint">Money: $${money(k.money)} · Boards: ${k.st.boards}</p>`;
+        let h=`<section class="card"><h3>Empty space</h3><p class="hint">Money: ${money(k.money)} cr · Boards: ${k.st.boards}</p>`;
         Object.entries(MACH).forEach(([t,M])=>{
             h+=`<div class="frow"><div class="fi"><div class="rname">${M.name}</div><div class="rdesc">${M.lv[0]} · ${t==='tank'?`holds ${M.cap[0]} lb`:`${M.rate[0]} ${M.unit}/day`}</div></div>
-              <div class="fs">${btn('$'+money(M.cost[0]),'flbuild',`data-t="${t}" ${k.money>=M.cost[0]?'':'disabled'}`,'buybtn')}</div></div>`;
+              <div class="fs">${btn(cr(M.cost[0]),'flbuild',`data-t="${t}" ${k.money>=M.cost[0]?'':'disabled'}`,'buybtn')}</div></div>`;
         });
-        h+=`<div class="frow"><div class="fi"><div class="rname">Belt</div><div class="rdesc">Links machines that don't touch. Belts can merge.</div></div><div class="fs">${btn(`$${BELT_COST}+1 board`,'flbuild',`data-t="belt" ${k.money>=BELT_COST&&k.st.boards>=1?'':'disabled'}`,'buybtn')}</div></div>`;
-        ['in','out'].forEach(t=>h+=`<div class="frow"><div class="fi"><div class="rname">${DOCK[t].name}</div><div class="rdesc">${t==='in'?'Feeds full supers to a linked uncapper':'Sends finished goods to the Goods room'}</div></div><div class="fs">${btn('$'+DOCK[t].cost,'flbuild',`data-t="${t}" ${k.money>=DOCK[t].cost?'':'disabled'}`,'buybtn')}</div></div>`);
+        h+=`<div class="frow"><div class="fi"><div class="rname">Belt</div><div class="rdesc">Links machines that don't touch. Belts can merge.</div></div><div class="fs">${btn(`${BELT_COST} cr+1 board`,'flbuild',`data-t="belt" ${k.money>=BELT_COST&&k.st.boards>=1?'':'disabled'}`,'buybtn')}</div></div>`;
+        ['in','out'].forEach(t=>h+=`<div class="frow"><div class="fi"><div class="rname">${DOCK[t].name}</div><div class="rdesc">${t==='in'?'Feeds full supers to a linked uncapper':'Sends finished goods to the Goods room'}</div></div><div class="fs">${btn(cr(DOCK[t].cost),'flbuild',`data-t="${t}" ${k.money>=DOCK[t].cost?'':'disabled'}`,'buybtn')}</div></div>`);
         return h+'</section>';
     }
     const M=MACH[c.k];
@@ -128,27 +208,29 @@ function renderFloorSel(){
         if(w)h+=btn(`Take ${w.name} off`,'floff','','wide ghost');
         else{
             const free=k.ws.filter(x=>!x.at);
-            h+=free.length?`<div class="pair">${free.map(x=>btn(`Put ${x.name} here`,'flwork',`data-w="${x.id}"`,'wide')).join('')}</div>`:`<p class="hint">${k.ws.length?'Everyone hired is busy.':'No workers yet.'} Hire in Town. A worker here is paid $${WAGE.op*c.lv} for each day there is work.</p>`;
+            h+=free.length?`<div class="pair">${free.map(x=>btn(`Put ${x.name} here`,'flwork',`data-w="${x.id}"`,'wide')).join('')}</div>`:`<p class="hint">${k.ws.length?'Everyone hired is busy.':'No workers yet.'} Hire in Town. A worker here is paid ${WAGE.op*c.lv} cr for each day there is work.</p>`;
         }
     }else if(c.k==='in')h+=`<p class="desc">Full supers from the Storehouse come in here. ${k.st.full.length} waiting.</p>`;
     else if(c.k==='out')h+='<p class="desc">Finished jars, wax and candles go out to the Goods room.</p>';
     else h+='<p class="desc">Carries things between the machines it touches.</p>';
-    if(M&&c.lv<3)h+=btn(`Upgrade to ${M.lv[c.lv]} ($${money(M.cost[c.lv])})`,'flup','',`wide${k.money>=M.cost[c.lv]?'':' off'}`);
+    if(M&&c.lv<3)h+=btn(`Upgrade to ${M.lv[c.lv]} (${money(M.cost[c.lv])} cr)`,'flup','',`wide${k.money>=M.cost[c.lv]?'':' off'}`);
     h+=`<div class="pair">${btn('Move','flmove','','wide ghost')}${btn('Remove','flrm','','wide danger')}</div></section>`;
     return h;
 }
 function renderHouse(){
     const k=K();if(!k)return;
-    if(!HTABS.some(t=>t[0]===G.htab))G.htab='floor';
+    const tabs=k.hh?HTABS:HTABS.filter(t=>t[0]==='rowan'||t[0]==='ledger');
+    if(!tabs.some(t=>t[0]===G.htab))G.htab='rowan';
     const tab=G.htab;let h='';
+    if(tab==='rowan')h+=renderRowan();
     const st=k.st,g=k.goods;
-    h+=`<div class="hh-top"><span>$${money(k.money)}</span>${k.debt?`<span class="bad">owe $${money(k.debt)}</span>`:''}<span class="sub">${k.name||'Beekeeper'}: ${k.bk.txt}</span></div>`;
+    h+=`<div class="hh-top"><span>${money(k.money)} cr</span>${k.debt?`<span class="bad">owe ${money(k.debt)} cr</span>`:''}<span class="sub">${k.name||'Beekeeper'}: ${k.bk.txt}</span></div>`;
     if(tab==='floor'){
         h+=`<section class="card flcard">${floorSVG()}<p class="hint">Machines that touch pass things along. Belts link ones that don't. Anything with nowhere to send its work stops.</p></section>`;
         h+=renderFloorSel();
         const nx=FLOOR_SIZES[k.fl.R+1];
         h+=`<section class="card"><h3>Floor <span class="sub">${floorCells(k.fl.R).length} spaces</span></h3>
-          ${nx?btn(`Grow to ${floorCells(k.fl.R+1).length} spaces (${nx.boards} boards + $${money(nx.money)})`,'flexpand','',`wide${k.money>=nx.money&&st.boards>=nx.boards?'':' off'}`):'<p class="hint">The floor is as big as it gets.</p>'}
+          ${nx?btn(`Grow to ${floorCells(k.fl.R+1).length} spaces (${nx.boards} boards + ${money(nx.money)} cr)`,'flexpand','',`wide${k.money>=nx.money&&st.boards>=nx.boards?'':' off'}`):'<p class="hint">The floor is as big as it gets.</p>'}
           <p class="hint">${k.name||'The beekeeper'} works one station at a time, always the most backed-up one, a quarter of its pile at a go. Hired workers keep a station running all day.</p></section>`;
     }
     if(tab==='store'){
@@ -156,7 +238,7 @@ function renderHouse(){
           <div class="kv"><span>Undrawn</span><b>${st.u}</b></div><div class="kv"><span>Drawn</span><b>${st.d}</b></div>
           <div class="kv"><span>L1</span><b>${st.l1}</b></div><div class="kv"><span>L2</span><b>${st.l2}</b></div>
           <div class="kv"><span>Full supers waiting</span><b>${st.full.length}</b></div>
-          ${btn(`More shelf: +${SHELF_ADD.slots} boxes (${SHELF_ADD.boards} boards + $${SHELF_ADD.money})`,'shelfx','',`wide${k.money>=SHELF_ADD.money&&st.boards>=SHELF_ADD.boards?'':' off'}`)}
+          ${btn(`More shelf: +${SHELF_ADD.slots} boxes (${SHELF_ADD.boards} boards + ${SHELF_ADD.money} cr)`,'shelfx','',`wide${k.money>=SHELF_ADD.money&&st.boards>=SHELF_ADD.boards?'':' off'}`)}
           <p class="hint">Supers can't be bought. New ones come from your lumber mills.</p></section>`;
         h+=`<section class="card"><h3>Supplies</h3>
           <div class="kv"><span>Honey in tanks</span><b>${money(allTankHoney())} lb</b></div>
@@ -175,7 +257,7 @@ function renderHouse(){
           <div class="kv"><span>Pints for every quart</span><b>${k.set.mix}</b></div>${steps('mix','',false)}</section>`;
         const ms=Object.entries(k.mills);
         h+=`<section class="card"><h3>Lumber mills <span class="sub">${ms.length}</span></h3>`;
-        if(!ms.length)h+=`<p class="hint">Mills go on Thriving forest edges. Tap one on the Map to build a sawpit ($${money(MILL[1].cost)}). The bees stop foraging that tile.</p>`;
+        if(!ms.length)h+=`<p class="hint">Mills go on Thriving forest edges. Tap one on the Map to build a sawpit (${money(MILL[1].cost)} cr). The bees stop foraging that tile.</p>`;
         ms.forEach(([tk,m])=>{
             const L=MILL[m.lv],hands=k.ws.filter(w=>w.at==='mill:'+tk),free=k.ws.filter(w=>!w.at);
             h+=`<div class="row"><div class="row-top"><span class="rname">${L.name} <span class="lvtag">L${m.lv}</span></span><span class="rnum">${hands.length}/${L.hands}</span></div>
@@ -186,18 +268,18 @@ function renderHouse(){
               <div class="kv"><span>Send supers while the shelf has more than</span><b>${m.keepFree} free</b></div>${steps('millfree',`data-k="${tk}"`,false)}
               <div class="seg">${btn('Send boards','millsend',`data-k="${tk}" data-v="1"`,m.sendB?'on':'')}${btn('Keep boards','millsend',`data-k="${tk}" data-v="0"`,m.sendB?'':'on')}</div>
               ${hands.length?`<div class="pair">${hands.map(w=>btn(`Take ${w.name} off`,'millhand',`data-k="${tk}" data-w="${w.id}" data-d="-1"`,'wide ghost')).join('')}</div>`:''}
-              ${hands.length<L.hands?(free.length?`<div class="pair">${free.map(w=>btn(`Put ${w.name} here`,'millhand',`data-k="${tk}" data-w="${w.id}" data-d="1"`,'wide')).join('')}</div>`:'<p class="hint">Hire mill hands in Town ($18 a day worked).</p>'):''}
-              ${m.lv<3?btn(`Upgrade to ${MILL[m.lv+1].name} ($${money(MILL[m.lv+1].cost)} + ${MILL[m.lv+1].boards} boards)`,'millup',`data-k="${tk}"`,`wide${k.money>=MILL[m.lv+1].cost&&st.boards>=MILL[m.lv+1].boards?'':' off'}`):''}
+              ${hands.length<L.hands?(free.length?`<div class="pair">${free.map(w=>btn(`Put ${w.name} here`,'millhand',`data-k="${tk}" data-w="${w.id}" data-d="1"`,'wide')).join('')}</div>`:'<p class="hint">Hire mill hands in Town (18 cr a day worked).</p>'):''}
+              ${m.lv<3?btn(`Upgrade to ${MILL[m.lv+1].name} (${money(MILL[m.lv+1].cost)} cr + ${MILL[m.lv+1].boards} boards)`,'millup',`data-k="${tk}"`,`wide${k.money>=MILL[m.lv+1].cost&&st.boards>=MILL[m.lv+1].boards?'':' off'}`):''}
             </div>`;
         });
         h+=`<p class="hint">Each super takes ${SUPER_BOARDS} boards and ${SUPER_WAX} lb of wax. A mill that fills up stops, and its hands aren't paid.</p></section>`;
     }
     if(tab==='goods'){
         const val=g.pint*15+g.quart*25+Math.floor(g.block)*10+g.votive*4+g.pillar*14;
-        h+=`<section class="card"><h3>Goods <span class="sub">about $${money(val)}</span></h3>
-          <div class="kv"><span>Pints ($15)</span><b>${g.pint}</b></div><div class="kv"><span>Quarts ($25)</span><b>${g.quart}</b></div>
-          <div class="kv"><span>Wax blocks ($10)</span><b>${Math.floor(g.block)}</b></div>
-          <div class="kv"><span>Votive candles ($4)</span><b>${g.votive}</b></div><div class="kv"><span>Pillar candles ($14)</span><b>${g.pillar}</b></div></section>`;
+        h+=`<section class="card"><h3>Goods <span class="sub">about ${money(val)} cr</span></h3>
+          <div class="kv"><span>Pints (15 cr)</span><b>${g.pint}</b></div><div class="kv"><span>Quarts (25 cr)</span><b>${g.quart}</b></div>
+          <div class="kv"><span>Wax blocks (10 cr)</span><b>${Math.floor(g.block)}</b></div>
+          <div class="kv"><span>Votive candles (4 cr)</span><b>${g.votive}</b></div><div class="kv"><span>Pillar candles (14 cr)</span><b>${g.pillar}</b></div></section>`;
         h+=`<section class="card"><h3>Where it sells</h3>
           <div class="kv"><span>Roadside stand</span><b>${ROAD[G.season]} jars/day</b></div>
           <div class="kv"><span>Farmers market</span><b>${k.stall?'30 jars/week, +10%':'no stall'}</b></div>
@@ -207,56 +289,56 @@ function renderHouse(){
     }
     if(tab==='town'){
         const tank=allTankHoney();_coopLb=Math.min(_coopLb,Math.floor(tank));
-        h+=`<section class="card"><h3>Town co-op <span class="sub">$${cents(coopPrice())}/lb now</span></h3>
+        h+=`<section class="card"><h3>Town co-op <span class="sub">${cents(coopPrice())} cr/lb now</span></h3>
           <div class="kv"><span>Honey in your tanks</span><b>${money(tank)} lb</b></div>
           <input type="range" class="slide" data-slide="coop" min="0" max="${Math.floor(tank)}" step="${tank>200?10:1}" value="${_coopLb}">
-          <div class="kv"><span>Sell</span><b id="coop-prev">${money(_coopLb)} lb for $${money(coopValue(_coopLb))}</b></div>
+          <div class="kv"><span>Sell</span><b id="coop-prev">${money(_coopLb)} lb for ${money(coopValue(_coopLb))} cr</b></div>
           ${btn('Sell to the co-op','coopsell',tank>=1?'':'disabled','wide')}
-          <p class="hint">The co-op always buys. Price by season: spring $3.20, summer $2.60, fall $3.00, winter $3.60. It drops 10% for every 500 lb sold in one week, and recovers the next week. ${money(k.coopWk)} lb sold this week.</p></section>`;
-        h+=`<section class="card"><h3>Buy supplies <span class="sub">$${money(k.money)}</span></h3>
+          <p class="hint">The co-op always buys. Price by season: spring 3.20, summer 2.60, fall 3.00, winter 3.60 cr a pound. It drops 10% for every 500 lb sold in one week, and recovers the next week. ${money(k.coopWk)} lb sold this week.</p></section>`;
+        h+=`<section class="card"><h3>Buy supplies <span class="sub">${money(k.money)} cr</span></h3>
           ${[['pint','Pint jars + lids'],['quart','Quart jars + lids'],['wick','Wicks']].map(([t,l])=>{const ns=t==='wick'?[50,200]:[12,60];
-            return`<div class="frow"><div class="fi"><div class="rname">${l}</div><div class="rdesc">$${cents(SUPPLY[t])} each · you have ${st[t]}</div></div>
+            return`<div class="frow"><div class="fi"><div class="rname">${l}</div><div class="rdesc">${cents(SUPPLY[t])} cr each · you have ${st[t]}</div></div>
             <div class="fs">${ns.map(n=>btn(`+${n}`,'buy',`data-t="${t}" data-n="${n}" ${k.money>=SUPPLY[t]*n?'':'disabled'}`,'buybtn')).join('')}</div></div>`;}).join('')}</section>`;
         const seller=k.ws.find(w=>w.at==='market'),free=k.ws.filter(w=>!w.at);
         h+=`<section class="card"><h3>Farmers market <span class="sub">${k.stall?'stall rented':'no stall'}</span></h3>
-          <p class="desc">Once a week, spring to fall: up to 30 jars at 10% more. The stall is $20 a week. If nobody is hired to sell, ${k.name||'the beekeeper'} goes, and the floor runs without them that day.</p>
+          <p class="desc">Once a week, spring to fall: up to 30 jars at 10% more. The stall is 20 cr a week. If nobody is hired to sell, ${k.name||'the beekeeper'} goes, and the floor runs without them that day.</p>
           <div class="seg">${btn('No stall','stall','data-v="0"',k.stall?'':'on')}${btn('Rent the stall','stall','data-v="1"',k.stall?'on':'')}</div>
           <div class="kv"><span>Seller</span><b>${seller?seller.name:'None'}</b></div>
-          ${seller?btn(`Take ${seller.name} off`,'seller',`data-w="${seller.id}" data-d="-1"`,'wide ghost'):free.length?`<div class="pair">${free.map(w=>btn(`Put ${w.name} on the stall`,'seller',`data-w="${w.id}" data-d="1"`,'wide')).join('')}</div>`:'<p class="hint">Hire a seller below ($60 per market day).</p>'}
+          ${seller?btn(`Take ${seller.name} off`,'seller',`data-w="${seller.id}" data-d="-1"`,'wide ghost'):free.length?`<div class="pair">${free.map(w=>btn(`Put ${w.name} on the stall`,'seller',`data-w="${w.id}" data-d="1"`,'wide')).join('')}</div>`:'<p class="hint">Hire a seller below (60 cr per market day).</p>'}
         </section>`;
         h+=`<section class="card"><h3>Workers <span class="sub">${k.ws.length} hired</span></h3>
-          ${k.ws.map(w=>`<div class="frow"><div class="fi"><div class="rname">${w.name}</div><div class="rdesc">${wherePretty(w)} · ${w.at?(w.today?'worked today':'laid off today'):'waiting for a spot'} · $${money(w.owed)} earned this week</div></div>
+          ${k.ws.map(w=>`<div class="frow"><div class="fi"><div class="rname">${w.name}</div><div class="rdesc">${wherePretty(w)} · ${w.at?(w.today?'worked today':'laid off today'):'waiting for a spot'} · ${money(w.owed)} cr earned this week</div></div>
             <div class="fs">${btn('Let go','fire',`data-w="${w.id}"`,'buybtn')}</div></div>`).join('')}
           ${btn(k.debt>0?'Pay your debt before hiring':'Hire a worker','hire',k.debt>0?'disabled':'','wide')}
-          <p class="hint">Pay is per day worked: $15 × the machine's level for a station, $18 for a mill hand, $60 per market day. No work or backed up means no pay that day. Wages go out every 7 days. Anyone not fully paid walks off, and what they're owed becomes debt.</p></section>`;
+          <p class="hint">Pay is per day worked: 15 cr × the machine's level for a station, 18 cr for a mill hand, 60 cr per market day. No work or backed up means no pay that day. Wages go out every 7 days. Anyone not fully paid walks off, and what they're owed becomes debt.</p></section>`;
         if(k.debt>0){
             _debtV=Math.min(_debtV||Math.min(k.debt,k.money),k.debt,Math.max(0,k.money));
-            h+=`<section class="card"><h3>Debt <span class="sub bad">$${money(k.debt)}</span></h3>
+            h+=`<section class="card"><h3>Debt <span class="sub bad">${money(k.debt)} cr</span></h3>
               <input type="range" class="slide" data-slide="debt" min="0" max="${Math.floor(Math.min(k.debt,Math.max(0,k.money)))}" step="1" value="${Math.floor(_debtV)}">
-              <div class="kv"><span>Pay</span><b id="debt-prev">$${money(_debtV)}</b></div>
+              <div class="kv"><span>Pay</span><b id="debt-prev">${money(_debtV)} cr</b></div>
               ${btn('Pay debt','debtpay',k.money>=1?'':'disabled','wide')}
               <p class="hint">Debt doesn't grow. It waits until you pay it, and nobody can be hired until it's gone.</p></section>`;
         }
     }
     if(tab==='ledger'){
         const sumv=o=>Object.values(o).reduce((a,b)=>a+b,0),wi=k.wk.in,wo=k.wk.out;
-        const IN={road:'Roadside',market:'Farmers market',store:'General store',gift:'Gift shop',coop:'Co-op'},OUT={jars:'Jars',wicks:'Wicks',stall:'Market stall',wages:'Wages',build:'Building',debt:'Debt paid'};
+        const IN={comb:'Rough comb',road:'Roadside',market:'Farmers market',store:'General store',gift:'Gift shop',coop:'Co-op'},OUT={supplies:'Halloran',jars:'Jars',wicks:'Wicks',stall:'Market stall',wages:'Wages',build:'Building',debt:'Debt paid'};
         h+=`<section class="card"><h3>This week <span class="sub">day ${k.wd+1} of 7</span></h3><div class="ledger">
-          ${Object.keys(IN).filter(c=>wi[c]).map(c=>`<div><span>${IN[c]}</span><b class="good">+$${money(wi[c])}</b></div>`).join('')}
-          ${Object.keys(OUT).filter(c=>wo[c]).map(c=>`<div><span>${OUT[c]}</span><b class="bad">−$${money(wo[c])}</b></div>`).join('')}
+          ${Object.keys(IN).filter(c=>wi[c]).map(c=>`<div><span>${IN[c]}</span><b class="good">+${money(wi[c])} cr</b></div>`).join('')}
+          ${Object.keys(OUT).filter(c=>wo[c]).map(c=>`<div><span>${OUT[c]}</span><b class="bad">−${money(wo[c])} cr</b></div>`).join('')}
           <div class="tot"><span>Net</span><b class="${sumv(wi)-sumv(wo)>=0?'good':'bad'}">${sgnM(sumv(wi)-sumv(wo))}</b></div></div>
-          <div class="kv"><span>Wages owed so far</span><b>$${money(k.ws.reduce((a,w)=>a+w.owed,0))}</b></div></section>`;
+          <div class="kv"><span>Wages owed so far</span><b>${money(k.ws.reduce((a,w)=>a+w.owed,0))} cr</b></div></section>`;
         h+=`<section class="card"><h3>Year ${k.yr.y}</h3>
-          <div class="kv"><span>Money in</span><b class="good">$${money(k.yr.in)}</b></div><div class="kv"><span>Money out</span><b class="bad">$${money(k.yr.out)}</b></div>
-          <div class="kv"><span>All-time money in</span><b>$${money(k.life)}</b></div>
+          <div class="kv"><span>Money in</span><b class="good">${money(k.yr.in)} cr</b></div><div class="kv"><span>Money out</span><b class="bad">${money(k.yr.out)} cr</b></div>
+          <div class="kv"><span>All-time money in</span><b>${money(k.life)} cr</b></div>
           <div class="kv"><span>Jars sold · candles made</span><b>${k.jarsSold} · ${k.candlesMade}</b></div></section>`;
-        h+=`<section class="card"><h3>Past weeks</h3>${k.hist.length?k.hist.map(w=>`<div class="kv"><span>Y${w.y} ${w.s}, day ${w.d}</span><b><span class="good">+$${money(w.in)}</span> <span class="bad">−$${money(w.out)}</span></b></div>`).join(''):'<p class="hint">Nothing yet.</p>'}</section>`;
+        h+=`<section class="card"><h3>Past weeks</h3>${k.hist.length?k.hist.map(w=>`<div class="kv"><span>Y${w.y} ${w.s}, day ${w.d}</span><b><span class="good">+${money(w.in)} cr</span> <span class="bad">−${money(w.out)} cr</span></b></div>`).join(''):'<p class="hint">Nothing yet.</p>'}</section>`;
     }
-    $('htabs').innerHTML=HTABS.map(([v,l])=>btn(l,'htab',`data-v="${v}"`,tab===v?'on':'')).join('');
+    $('htabs').innerHTML=tabs.map(([v,l])=>btn(l,'htab',`data-v="${v}"`,tab===v?'on':'')).join('');
     $('hbody').innerHTML=h;
     if(_lastHtab!==tab){$('hbody').scrollTop=0;_lastHtab=tab;}
 }
-function sgnM(v){return(v>=0?'+$':'−$')+money(Math.abs(v));}
+function sgnM(v){return(v>=0?'+':'−')+cr(Math.abs(v));}
 function wherePretty(w){
     if(!w.at)return'Unassigned';if(w.at==='market')return'Market stall';
     if(w.at.startsWith('mill:'))return MILL[K().mills[w.at.slice(5)].lv].name;
@@ -266,13 +348,21 @@ function wherePretty(w){
 document.addEventListener('input',ev=>{
     const s=ev.target.dataset&&ev.target.dataset.slide;if(!s)return;
     _holdUntil=performance.now()+1500;
-    if(s==='coop'){_coopLb=+ev.target.value;$('coop-prev').textContent=`${money(_coopLb)} lb for $${money(coopValue(_coopLb))}`;}
-    if(s==='debt'){_debtV=+ev.target.value;$('debt-prev').textContent=`$${money(_debtV)}`;}
+    if(s==='coop'){_coopLb=+ev.target.value;$('coop-prev').textContent=`${money(_coopLb)} lb for ${money(coopValue(_coopLb))} cr`;}
+    if(s==='debt'){_debtV=+ev.target.value;$('debt-prev').textContent=`${money(_debtV)} cr`;}
 });
 
 // ── ACTIONS ───────────────────────────────────────────────────────────────────
 Object.assign(ACT,{
     kpbegin(){keeperBegin();},
+    rjob(d){addJob(d.t);},
+    rjdrop(d){dropJob(+d.i);},
+    combsell(){sellComb();},
+    order(d){order(d.t,1);},
+    buyhouse(){buyHouse();},
+    cutcomb(d){cutComb(+d.i);},
+    feed(d){feedHive(+d.n);},
+    adddeep(){addDeep();},
     suppick(d){_supPick=+d.i;},
     supput(d){putSuper(d.t);_supPick=-1;},
     suppull(d){if(pullSuper(+d.i))toast('Super pulled. It waits in the Storehouse for the Honey House.','green');},

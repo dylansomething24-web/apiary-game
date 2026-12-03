@@ -11,42 +11,42 @@ function allJobsAuto(){return JOBS.every(jobAuto);}
 const maxReach=()=>Math.max(1,...allHives().map(h=>h.frad));
 const bought=id=>[UPG.find(u=>u.id===id).name+' bought',owns(id)?1:0,1,true];
 const UPG=[
-    {id:'poll',name:'Pollinators',cost:10,
+    {id:'poll',name:'Pollinators',cost:3,
      desc:'Send bees to bring dead zones back to life.',
      need:()=>[['Winters survived',G._wintersS,1]]},
-    {id:'qmodes',name:'Queen laying modes',cost:10,
+    {id:'qmodes',name:'Queen laying modes',cost:3,
      desc:'Choose how hard the queen lays: conserve, normal or overdrive.',
      need:()=>[['Winters survived',G._wintersS,1]]},
-    {id:'poll2',name:'Strong pollinators',cost:25,
+    {id:'poll2',name:'Strong pollinators',cost:6,
      desc:'Pollinators restore dead zones 20% faster.',
      need:()=>[bought('poll'),['Dead-zone hexes healed',G._tilesRestored,3]]},
-    {id:'split',name:'Splitting',cost:25,
+    {id:'split',name:'Splitting',cost:6,
      desc:'Split a crowded hive to found a new one, instead of losing bees to a swarm.',
-     need:()=>[['Most bees at once',G._peakB,100],['Dead-zone hexes healed',G._tilesRestored,1],['Empty hive boxes found',G.shedFound?1:0,1]]},
-    {id:'a_queen',name:'Auto queen',cost:60,auto:true,
+     need:()=>[['Most bees at once',G._peakB,100],['Dead-zone hexes healed',G._tilesRestored,1]]},
+    {id:'a_queen',name:'Auto queen',cost:15,auto:true,
      desc:'Every queen follows the seasons: hard in spring, steady in summer, light in fall, resting in winter. She keeps only the brood room she can fill, and the rest becomes storage.',
      need:()=>[bought('qmodes'),['Hives founded',G._maxHives,2]]},
-    {id:'a_nurses',name:'Auto nurses',cost:40,auto:true,
+    {id:'a_nurses',name:'Auto nurses',cost:10,auto:true,
      desc:'Each hive keeps enough nurses for its larvae and the eggs about to hatch.',
      need:()=>[['Hives founded',G._maxHives,2]]},
-    {id:'a_processors',name:'Auto processors',cost:40,auto:true,
+    {id:'a_processors',name:'Auto processors',cost:10,auto:true,
      desc:'Each hive keeps enough processors for the nectar coming in.',
      need:()=>[bought('a_nurses')]},
-    {id:'a_guards',name:'Auto guards',cost:30,auto:true,
+    {id:'a_guards',name:'Auto guards',cost:8,auto:true,
      desc:'Guards follow the seasons: 3% of the bees in spring, 6% in summer and fall, none in winter.',
      need:()=>[bought('a_processors')]},
-    {id:'a_builders',name:'Auto builders',cost:50,auto:true,
+    {id:'a_builders',name:'Auto builders',cost:12,auto:true,
      desc:'Builders draw new comb, using only honey above the winter reserve.',
      need:()=>[['Hives founded',G._maxHives,3]]},
-    {id:'a_deep',name:'Auto deepening',cost:50,auto:true,
+    {id:'a_deep',name:'Auto deepening',cost:12,auto:true,
      desc:'Once the comb is full size, builders deepen the storage cells on their own.',
      need:()=>[bought('a_builders')]},
-    {id:'a_foragers',name:'Auto foragers',cost:60,auto:true,
+    {id:'a_foragers',name:'Auto foragers',cost:15,auto:true,
      desc:'Every morning the spare bees go to the best open fields.',
      need:()=>[bought('a_builders')]},
-    {id:'swatch',name:'Swarm watch',cost:40,
-     desc:'Every hive, at home and in the outyards, raises a swarm cell on its own when swarm pressure reaches 90%. Each cell costs that hive 5 lb of honey.',
-     need:()=>[['Outyards opened',G.maps.length-1,1]]},
+    {id:'swatch',name:'Swarm watch',cost:10,
+     desc:`Every hive raises a swarm cell on its own when swarm pressure reaches 90%. Each cell costs that hive ${SWARM_CELL} lb of honey.`,
+     need:()=>[['Hives founded',G._maxHives,2]]},
 ];
 const upById=id=>UPG.find(u=>u.id===id);
 function upOpen(u){return!!(G._open&&G._open[u.id]);}
@@ -127,16 +127,15 @@ function capCard(){
     const c=capNext(),k=G.kp;
     let h=`<section class="card"><h3>Room for hives${G.mi?` at ${mapDef().name}`:''} <span class="sub">paid in money</span></h3>
       <div class="kv"><span>${yardName()}</span><b>${G.hives.length} of ${homeCap()} hives</b></div>
-      <div class="row"><div class="row-top"><span class="rname">Room for a ${ordinal(c.to)} hive</span><span class="rnum">$${money(c.price)}</span></div>
+      <div class="row"><div class="row-top"><span class="rname">Room for a ${ordinal(c.to)} hive</span><span class="rnum">${money(c.price)} cr</span></div>
       <div class="kv"><span>Hexes healed</span><b class="${c.open?'good':''}">${Math.min(c.healed,c.hex)} / ${c.hex}</b></div>${bar(c.healed/c.hex*100,c.open?'greenbar':'')}`;
     if(!c.open)h+=`<p class="hint">Heal ${c.hex-c.healed} more hex${c.hex-c.healed===1?'':'es'} to open it. A hex counts once its flowers are Recovering or better.</p>`;
-    else if(!k)h+=`<p class="hint">Open. It's paid in money, and money comes with the beekeeper.</p>`;
     else{
         const left=c.price-c.paid,max=Math.max(0,Math.floor(Math.min(left,k.money)));
         const v=G._capv=clamp(G._capv||Math.min(max,Math.ceil(left/4)),0,max);
-        h+=`<div class="kv"><span>Paid in</span><b>$${money(c.paid)} of $${money(c.price)}</b></div>${bar(c.paid/c.price*100,'greenbar')}
+        h+=`<div class="kv"><span>Paid in</span><b>${money(c.paid)} cr of ${money(c.price)} cr</b></div>${bar(c.paid/c.price*100,'greenbar')}
           <input type="range" class="yslider" min="0" max="${max}" step="${Math.max(1,Math.round(max/50))}" value="${v}" data-in="capslide" ${max?'':'disabled'}>
-          ${btn(`Pay <span id="cap-v">$${money(v)}</span>`,'cappay',max?'':'disabled','wide')}
+          ${btn(`Pay <span id="cap-v">${money(v)} cr</span>`,'cappay',max?'':'disabled','wide')}
           <p class="hint">Pay any part now. What's paid in stays paid. Once it's all in, ${G.mi?mapDef().name:'the yard'} holds ${c.to}.</p>`;
     }
     h+=`</div><p class="hint">${G.maps.length>1?'Every map has its own limit. Switch maps at the top to raise another one. ':''}Hives sent out or sold free their slot. Each raise after this one costs more.</p></section>`;

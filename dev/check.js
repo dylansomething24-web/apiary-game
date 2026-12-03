@@ -13,15 +13,18 @@ const mode=['tests','sim','all'].find(m=>args.includes(m))||'all';
 const RUNS=opt('runs',10),YEARS=opt('years',5),SEED=opt('seed',1000);
 const only=(()=>{const i=args.indexOf('--only');return i>=0?args[i+1]:null;})();
 
-// ── PACING TARGETS (B21 section 6, B23 1b). Each has a band; the median of the runs must land in it.
-// Change a target only with Dylan's say-so, and write down why.
+// ── PACING TARGETS (Version 2: B27 section 15). Each has a band; the median of the runs must land in it.
+// Change a target only with Dylan's say-so, and write down why. (The old B21 targets were retired 12-01:
+// they were set before the redesign.) Years read as year + share of the year: 1.25 is the start of summer, year 1.
 const TARGETS=[
-    {id:'winter1', what:'first winter survived',      get:r=>r.w1?1:0,      agg:'share',  min:0.9,  src:'B21: hard but doable (18 of 20)'},
-    {id:'alive',   what:'games still alive at the end',get:r=>r.dead?0:1,   agg:'share',  min:0.9,  src:'a fair player shouldn\'t lose the colony'},
-    {id:'hive2',   what:'2nd hive (year)',            get:r=>r.hive2,       agg:'median', min:2.5,max:3.5, src:'B21: year 3'},
-    {id:'hive3',   what:'3rd hive (year)',            get:r=>r.hive3,       agg:'median', min:4.0,max:5.5, src:'B21: year 5'},
-    {id:'bees2',   what:'bees at the end of year 2',  get:r=>r.bees2,       agg:'median', min:100,max:150, src:'B21: 100 to 150'},
-    {id:'keeper',  what:'Rowan arrives (year)',       get:r=>r.keeper,      agg:'median', min:3,  max:6.5, src:'the spring after the 3rd hive'},
+    {id:'winter1', what:'first winter survived',      get:r=>r.w1?1:0,      agg:'share',  min:0.9,  src:'B27: at least 90%'},
+    {id:'alive',   what:'games still alive at the end',get:r=>r.dead?0:1,   agg:'share',  min:0.9,  src:'B27: at least 90%'},
+    {id:'hunger',  what:'games with no hive lost to hunger (the player feeds when warned)',get:r=>r.starved?0:1,agg:'share',min:1,src:'B27: never (the fairness rule, Dylan 12-01)'},
+    {id:'comb1',   what:'first rough comb sold (year)',get:r=>r.comb1,      agg:'median', min:1.25,max:2.6, src:'B27: summer of year 1 to summer of year 2'},
+    {id:'hive2',   what:'2nd hive (year)',            get:r=>r.hive2,       agg:'median', min:2.0,max:2.45, src:'B27: spring to early summer of year 2'},
+    {id:'hive3',   what:'3rd hive (year)',            get:r=>r.hive3,       agg:'median', min:2.0,max:3.99, src:'B27: year 2 to year 3'},
+    {id:'house',   what:'Honey House bought (year)',  get:r=>r.house,       agg:'median', min:3.0,max:4.99, src:'B27: year 3 to 4'},
+    {id:'supers2', what:'games with honey up in a super by the end of year 2',get:r=>r.sup2?1:0,agg:'share',min:0.5,src:'B27: a 2-deep hive puts honey in its supers by year 2'},
 ];
 
 let fails=0,warns=0;
@@ -44,7 +47,7 @@ function runSims(){
     for(let i=0;i<RUNS;i++){
         const seed=SEED+i,g=loadGame({seed});
         const rec=g.run(`(function(){
-            __fresh();const rec={seed:${seed},hive2:null,hive3:null,bees2:null,w1:false,dead:null,keeper:null,problems:[],years:[]};
+            __fresh();const rec={seed:${seed},hive2:null,hive3:null,comb1:null,house:null,sup2:false,starved:0,w1:false,dead:null,problems:[],years:[]};
             const yf=()=>+(G.year+(G.day-1)/YEAR).toFixed(2);
             for(let d=0;d<${YEARS}*YEAR;d++){
                 try{__autoDay();tick();}catch(e){rec.problems.push({lv:'fail',id:'crash',msg:'the game threw: '+(e.stack||e).toString().split('\\n').slice(0,3).join(' | '),at:yf()});break;}
@@ -54,8 +57,10 @@ function runSims(){
                 if(p.some(x=>x.lv==='fail'))break;
                 if(hiveCount()>=2&&!rec.hive2)rec.hive2=yf();
                 if(hiveCount()>=3&&!rec.hive3)rec.hive3=yf();
-                if(G.kp&&!rec.keeper)rec.keeper=yf();
-                if(G.year===2&&G.day===seasonStart('Winter'))rec.bees2=totalBees();
+                if(G.kp.combSold>0&&!rec.comb1)rec.comb1=yf();
+                if(G.kp.hh&&!rec.house)rec.house=yf();
+                if(G.year<=2&&allHives().some(h=>supHoney(h)>1))rec.sup2=true;
+                rec.starved=G._starved||0;
                 if(G._wintersS>=1)rec.w1=true;
                 if(G.day===seasonStart('Winter')-1)rec.years.push({y:G.year,hives:hiveCount(),bees:totalBees(),healed:G.maps.reduce((a,m,i)=>a+withMap(i,healedHexes),0),maps:G.maps.length,money:G.kp?Math.round(G.kp.money):0,cap:homeCap()});
             }
@@ -64,7 +69,7 @@ function runSims(){
         const fl=rec.problems.filter(p=>p.lv==='fail');
         fl.forEach(p=>say('FAIL',`game seed ${seed}, year ${p.at}: [${p.id}] ${p.msg}`));
         rec.problems.filter(p=>p.lv!=='fail').forEach(p=>{const k=p.id;if(!seen[k]){seen[k]={lv:p.lv,msg:p.msg,seed,at:p.at,n:0};}seen[k].n++;});
-        console.log(`     game ${i+1} (seed ${seed}): ${rec.dead?'died in year '+rec.dead:'alive'} · hive2 ${rec.hive2||'-'} hive3 ${rec.hive3||'-'} Rowan ${rec.keeper||'-'} · `+rec.years.map(y=>`y${y.y}: ${y.hives}h ${y.bees}b ${y.healed}hx $${y.money}`).join(' | '));
+        console.log(`     game ${i+1} (seed ${seed}): ${rec.dead?'died in year '+rec.dead:'alive'} · hive2 ${rec.hive2||'-'} hive3 ${rec.hive3||'-'} comb ${rec.comb1||'-'} house ${rec.house||'-'}${rec.starved?` STARVED ${rec.starved}`:''} · `+rec.years.map(y=>`y${y.y}: ${y.hives}h ${y.bees}b ${y.healed}hx ${y.money}cr`).join(' | '));
     }
     Object.entries(seen).forEach(([k,s])=>say(s.lv==='warn'?'WARN':'NOTE',`[${k}] ${s.msg} (seen ${s.n} days; first: seed ${s.seed}, year ${s.at})`));
     if(!Object.keys(seen).length&&!fails)say('PASS','no contract problems on any day');

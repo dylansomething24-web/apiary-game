@@ -84,7 +84,7 @@ function instinctLog(prev){
     const ups=Object.keys(now).filter(k=>now[k]-prev[k]>=3).sort((a,b)=>(now[b]-prev[b])-(now[a]-prev[a]));
     if(!ups.length)return;
     const k=ups[0],n=now[k]-prev[k];
-    const why={nurses:'more brood to feed',processors:G.nectar>5?'nectar backing up':'more nectar coming in',
+    const why={nurses:'more brood to feed',processors:G.nectar>1.25?'nectar backing up':'more nectar coming in',
         guards:'raiders are about this season',builders:G.deepen?'spare honey, deepening the comb':'spare honey, building comb',
         foragers:'fields open'}[k];
     const log=G._log||(G._log=[]);

@@ -29,7 +29,7 @@ function showChoice({icon,title,body,a,b}){
 // ── ALERTS (most urgent problem, always visible) ──────────────────────────────
 function alerts(e){
     const out=[],A=jobAuto;
-    if(G.honey<1&&e.net<0)out.push(['bad',A('foragers')&&A('processors')?'Out of honey — the bees are starving.':'Out of honey — bees are starving. Send foragers and keep processors working.']);
+    if(G.honey<0.25&&e.net<0)out.push(['bad',A('foragers')&&A('processors')?'Out of honey — the bees are starving.':'Out of honey — bees are starving. Send foragers and keep processors working.']);
     if(e.bs.larvae>e.nurseCap)out.push(['bad',A('nurses')?`Only ${e.nurseCap} of ${e.bs.larvae} larvae can be fed — the hive is short of bees.`:`Only ${e.nurseCap} of ${e.bs.larvae} larvae can be fed — add nurses.`]);
     if(!A('builders')&&G.season!=='Winter'&&e.bs.empty===0)out.push(e.dpg&&G.builders>0
         ?['warn','Brood cells are full — builders are deepening storage, not adding comb. Pause it in Colony → Hive.']
@@ -40,12 +40,12 @@ function alerts(e){
     if(G.kp&&G.season!=='Winter'){
         if(G.sup.some(supFull))out.push(['warn',G.sup.length<MAX_SUP&&boxesStored()?'A super is 90% full. Pull it or add another.':'A super is 90% full. Pull it to make room.']);
         if(G._up&&!G.sup.length&&!boxesStored())out.push(['warn','No spare supers in the Storehouse.']);
-        else if(!G.sup.length&&boxesStored())out.push(['info','This hive has no supers. Put some on in Supers.']);
+        else if(!G.sup.length&&boxesStored()&&(G.honey+G.nectar)/Math.max(1,e.cap)>0.75)out.push(['info','The deeps are filling. Put a super on in Supers.']);
     }
-    if(G.honey+G.nectar>=e.cap-0.5&&e.nectarIn>0&&!(G.kp&&supRoom()>1))out.push(['warn',G.kp?'Brood box and supers are full. Add or pull supers.':A('builders')?'The comb is full — nectar is being turned away.':'Storage full — add builders or paint storage cells.']);
-    if(!A('processors')&&G.nectar>4&&e.nectarIn>e.procCap)out.push(['warn','Nectar is piling up — add processors.']);
+    if(G.honey+G.nectar>=e.cap-0.15&&e.nectarIn>0&&!(G.kp&&supRoom()>0.25))out.push(['warn',G.kp?(G.deeps<MAX_DEEPS&&!e.canBuild?'The deeps and supers are full. Add a deep box or a super, or cut the comb.':'The deeps and supers are full. Add a super, or pull or cut the comb.'):A('builders')?'The comb is full — nectar is being turned away.':'Storage full — add builders or paint storage cells.']);
+    if(!A('processors')&&G.nectar>1&&e.nectarIn>e.procCap)out.push(['warn','Nectar is piling up — add processors.']);
     if(G.season==='Fall'&&A('builders')&&G.honey<winterReserve())out.push(['warn',`Short of the winter reserve: ${G.honey.toFixed(0)} / ${winterReserve()} lb. Building has stopped.`]);
-    else if(G.season==='Fall'&&G.honey<winterNeed())out.push(['warn',`Winter needs ~${winterNeed()} lb honey — you have ${G.honey.toFixed(0)}.`]);
+    else if(G.season==='Fall'&&G.honey+(G.feed||0)<springNeed())out.push(['warn',`Short for winter: ${f1(G.honey+(G.feed||0))} of about ${springNeed()} lb. Feed syrup on the Supers screen.`]);
     if(!A('foragers')&&G.season!=='Winter'&&foragerTotal()>0){
         // a field past its bloom: point to a better one in reach (B21: fields fade as the bloom passes)
         const best=Math.max(0,...Object.keys(G.tiles).filter(k=>inRange(G.tiles[k])&&TD[G.tiles[k].type].forage&&!isMill(k)&&tileForagers(k)<tileSlots(k)).map(k=>bloomMult(G.tiles[k].type,G.day)*TD[G.tiles[k].type].forage*STAGE_MULT[G.tiles[k].stage]));
@@ -74,8 +74,8 @@ function hud(e,fromTick){
         :`In bloom: <b>${bn.cur[1]}</b>${bn.nxt&&bn.nxt[0]<seasonStart('Winter')?` · next: ${bn.nxt[1]} in ${bn.nxt[0]-G.day} day${bn.nxt[0]-G.day===1?'':'s'}`:''}`;
     $('tab-shop').classList.toggle('dot',shopDot());
     const kp=G.kp;$('h-money').hidden=!kp;
-    if(kp){$('h-money').textContent='$'+money(kp.money)+(kp.debt?' · owe $'+money(kp.debt):'');$('h-money').classList.toggle('bad',kp.debt>0);}
-    $('tab-house').hidden=!kp;const t2=$('tab-hive');t2.textContent=kp?'Supers':'Hive';t2.dataset.v=kp?'supers':'hive';
+    if(kp){$('h-money').textContent=cr(kp.money)+(kp.debt?' · owe '+cr(kp.debt):'');$('h-money').classList.toggle('bad',kp.debt>0);}
+    $('tab-house').hidden=!kp;$('tab-house').textContent=kp&&kp.hh?'Honey House':'Rowan';const t2=$('tab-hive');t2.textContent=kp?'Supers':'Hive';t2.dataset.v=kp?'supers':'hive';
     document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.v===G.view||(G.view==='hive'&&t.id==='tab-hive')));
     $('speed-btn').textContent=(G.speed===0.5?'½':G.speed)+'×';
     const pb=$('pause-btn');pb.textContent=G.paused?'▶ Play':'❚❚';pb.classList.toggle('on',!!G.paused);    // the most urgent problem in any hive
@@ -203,7 +203,7 @@ const ACT={
             `<div class="lv-h">The next week</div>${rows}<div class="lv-h" style="margin-top:10px">The bloom calendar</div>${cal}`);
         return'norender';
     },
-    capslide(d,el){G._capv=+el.value;const o=$('cap-v');if(o)o.textContent='$'+money(G._capv);return'norender';},
+    capslide(d,el){G._capv=+el.value;const o=$('cap-v');if(o)o.textContent=cr(G._capv);return'norender';},
     cappay(){const v=G._capv||0;if(capPayIn(v))G._capv=0;},
     hx(d){_hx[d.id]=!_hx[d.id];},
     swsplit(d){const i=+d.i;if(G.hives[i])G.ci=i;ACT.splitstart();},
@@ -325,12 +325,12 @@ function swarmCard(hv,i){return withHive(hv,()=>{
     const cs=canSplit(),pl=splitPlan(),lv=owns('split');
     return`<section class="card" id="sw-${hv.id}"><h3>Swarm and split <span class="sub">${hv.name} · ${hv.bees} bees</span></h3>
       <div class="kv"><span>Swarm pressure</span><b class="${G.swarm>=85?'bad':G.swarm>=60?'warn':''}">${~~G.swarm}%</b></div>${bar(G.swarm,'redbar')}
-      <div class="pair">${btn('Split the hive','swsplit',`data-i="${i}" ${cs.ok?'':'disabled'}`,'wide')}${btn('Raise a queen cell','swcell',`data-i="${i}" ${G.swarm>0&&G.honey>=5?'':'disabled'}`,'wide')}</div>
+      <div class="pair">${btn('Split the hive','swsplit',`data-i="${i}" ${cs.ok?'':'disabled'}`,'wide')}${btn('Raise a queen cell','swcell',`data-i="${i}" ${G.swarm>0&&G.honey>=SWARM_CELL?'':'disabled'}`,'wide')}</div>
       ${cs.ok||!lv?'':`<div class="kv"><span>Room in the yard</span><b class="${G.hives.length<homeCap()?'good':'bad'}">${G.hives.length} of ${homeCap()} hives</b></div>
       <div class="kv"><span>Empty boxes</span><b class="${G.boxes>0?'good':'bad'}">${G.boxes||0}</b></div>
       <div class="kv"><span>Strength (Full at ${Math.round(FULL_AT*100)}%)</span><b class="${hiveStrength(hv)>=FULL_AT?'good':'bad'}">${Math.floor(hiveStrength(hv)*100)}%</b></div>
       <div class="kv"><span>Season</span><b class="${G.season==='Spring'||G.season==='Summer'?'good':'bad'}">${G.season}</b></div>`}
-      <p class="hint">${cs.ok?`A split takes ${pl.n} bees and ${f1(pl.honey+pl.nectar)} lb of stores to a new hive ${SPLIT_MINDIST} to ${SPLIT_MAXDIST} tiles away.`:cs.reason+'.'} A queen cell costs 5 lb of honey and takes 45% off the pressure. Swarm cells show at 80%. At 100% the old queen leaves with half the bees and they are gone, and the hive has to raise a new queen.</p>
+      <p class="hint">${cs.ok?`A split takes ${pl.n} bees and ${f1(pl.honey+pl.nectar)} lb of stores to a new hive ${SPLIT_MINDIST} to ${SPLIT_MAXDIST} tiles away.`:cs.reason+'.'} A queen cell costs ${SWARM_CELL} lb of honey and takes 45% off the pressure. A hive out of room swarms: another deep box helps. Swarm cells show at 80%. At 100% the old queen leaves with half the bees and they are gone, and the hive has to raise a new queen.</p>
     </section>`;
 });}
 
@@ -347,7 +347,7 @@ function renderColonyAuto(e){
         h+=`<section class="card"><h3>Hives${G.maps.length>1?` at ${mapDef().name}`:''} <span class="sub">${G.hives.length} of ${homeCap()} · ${totalBees()} bees in all</span></h3>${capLine()}`;
         G.hives.forEach((hv,i)=>{withHive(hv,()=>{
             const ee=econ(),res=winterReserve(),al=alerts(ee)[0],open=!!_hx[hv.id],bs=ee.bs,lvl=G.combLvl||0;
-            const total=Object.keys(G.comb).length,maxCells=MAX_CELLS;
+            const total=Object.keys(G.comb).length,maxCells=combMax();
             h+=`<div class="hrow5"><button class="hhead" data-a="hx" data-id="${hv.id}">
                 <span class="dot ${al?'d-'+al[0]:'d-ok'}"></span><span class="rname">${hv.name}${i===G.ci?' <span class="sub">(here)</span>':''}</span>
                 <span class="chev">${open?'▾':'▸'}</span><span class="hsum">${hv.bees} bees · ${f1(G.honey)} / ${res} lb · ${hiveState(hv)} · swarm ${~~G.swarm}%</span></button>`;
@@ -363,7 +363,7 @@ function renderColonyAuto(e){
                     <div><span>Wax for building</span><b class="bad">−${f1(ee.buildCost)}</b></div>
                     <div class="tot"><span>Net</span><b class="${ee.net>=0?'good':'bad'}">${sgn(ee.net)}</b></div></div>
                   <div class="kv"><span>Winter reserve</span><b class="${G.honey>=res?'good':'warn'}">${G.honey>=res?'ready for winter':`short ${Math.ceil(res-G.honey)} lb`}</b></div>
-                  <div class="kv"><span>Comb</span><b>${total} / ${maxCells} cells · level ${lvl}</b></div>
+                  <div class="kv"><span>Comb</span><b>${total} / ${maxCells} cells · ${G.deeps} deep${G.deeps>1?'s':''} · level ${lvl}</b></div>
                   <div class="kv"><span>Brood</span><b>${bs.eggs} eggs · ${bs.larvae} larvae · ${bs.capped} capped</b></div>
                   <div class="kv"><span>Queen</span><b>${ee.layRate} eggs/day</b></div>
                   ${G.kp?`<div class="kv"><span>Supers</span><b>${G.sup.length} on · ${f1(supHoney())} lb</b></div>`:''}
@@ -469,8 +469,8 @@ function renderColony(e){
     }
 
     if(tab==='hive'){
-    const total=Object.keys(G.comb).length,maxCells=3*MAX_COMB_R*(MAX_COMB_R+1)+1,lvl=G.combLvl||0,maxed=lvl>=DEEP_CAPS.length-1;
-    h+=`<section class="card"><h3>Comb <span class="sub">${total} / ${maxCells} cells</span></h3>
+    const total=Object.keys(G.comb).length,maxCells=combMax(),lvl=G.combLvl||0,maxed=lvl>=DEEP_CAPS.length-1;
+    h+=`<section class="card"><h3>Comb <span class="sub">${total} / ${maxCells} cells · ${G.deeps} deep box${G.deeps>1?'es':''}</span></h3>
     ${bar(total/maxCells*100)}
     <div class="kv"><span>Brood cells</span><b>${bs.total}</b></div>
     <div class="kv"><span>Storage cells</span><b>${combCount('s')}</b></div>
@@ -479,7 +479,7 @@ function renderColony(e){
     ${G.qMode==='auto'?'<p class="hint">The Auto queen is managing which cells are brood and which are storage.</p>':`<div class="kv"><span>New cells become</span></div>
     <div class="seg">${[['auto','Auto'],['b','Brood'],['s','Storage']].map(([v,l])=>btn(l,'newcomb',`data-v="${v}"`,G.newComb===v?'on':'')).join('')}</div>`}
     ${G.qMode==='auto'?'':`<p class="hint">${G.newComb==='auto'?'Auto keeps brood in the middle and honey around the outside, like a real hive. The queen gets about three weeks of room.':G.newComb==='b'?'Every new cell is brood.':'Every new cell is storage.'}</p>`}
-    ${total>=maxCells?'<p class="note">The comb has reached its full size.</p>':''}
+    ${total>=maxCells?`<p class="note">${G.deeps<MAX_DEEPS?'Every deep is drawn. Add a deep box on the Supers screen to give the bees room.':'The comb has reached its full size.'}</p>`:''}
     ${btn('Open the Hive to paint cells','view','data-v="hive"','wide')}
     </section>`;
 
@@ -493,7 +493,7 @@ function renderColony(e){
         <div class="kv"><span>Wax still needed</span><b>${f1(left*cost)} lb honey</b></div>
         <div class="kv"><span>Time with ${G.builders} builder${G.builders===1?'':'s'}</span><b>${rate?`about ${Math.ceil(left/rate)} days`:'needs builders'}</b></div>
         ${owns('a_deep')?`<p class="note">${G.deepen?'The builders are deepening on their own.':'The builders deepen on their own once the comb is full size.'}</p>`:btn(G.deepen?'Pause deepening':'Start deepening','deepen','','wide')}
-        <p class="hint">While deepening, builders don’t add new comb. The work rests in winter.</p>`;
+        <p class="hint">While deepening, builders don’t add new comb. The work rests in winter. Deepening makes each cell hold more, but never more cells than the boxes hold.</p>`;
     }
     h+=`</section>`;
     }
@@ -647,11 +647,10 @@ function renderPanel(e){
             `<div class="row"><div class="row-top"><span class="rname">Foragers here</span><span class="rnum">${n}</span></div>
              <div class="rdesc">${f1(y*n)} lb nectar/day · ${idle()} idle bees at home</div>${steps('fa',`data-k="${k}"`)}</div>
              ${btn('Recall all','farecall',`data-k="${k}" ${n?'':'disabled'}`,'wide ghost')}`)+
-            (G.kp&&t.type==='FOREST'?(t.stage>=3?`<div class="row"><div class="rname">Lumber mill</div><div class="rdesc">Build a sawpit here for $${money(MILL[1].cost)}. It makes boards and supers, and the bees stop foraging this tile for good.</div>${btn('Build a sawpit','millbuild',`data-k="${k}"`,'wide')}</div>`:'<p class="hint">A lumber mill can go here once this forest is Thriving.</p>'):'');
-        }else if(t.shed){
-            title='The old shed';
-            body=G.shedFound?`<p class="desc">A roof among the flowers. Someone lived here once.</p><div class="kv"><span>Empty hive boxes inside</span><b>${G.boxes||0}</b></div><p class="hint">Each split needs one empty box.</p>`
-              :`<p class="desc">${d.desc} The bees haven't reached it yet. It comes within reach as the colony grows.</p>`;
+            (G.kp&&t.type==='FOREST'?(t.stage>=3?`<div class="row"><div class="rname">Lumber mill</div><div class="rdesc">Build a sawpit here for ${money(MILL[1].cost)} cr. It makes boards and supers, and the bees stop foraging this tile for good.</div>${btn('Build a sawpit','millbuild',`data-k="${k}"`,'wide')}</div>`:'<p class="hint">A lumber mill can go here once this forest is Thriving.</p>'):'');
+        }else if(t.wreck&&!isHH(k)){
+            title='The wreck of the Seedling';
+            body=`<p class="desc">The ship came down hard. Most of it didn't survive. One hive did.</p><div class="kv"><span>Boards · parts left to salvage</span><b>${G.kp.wreck.boards} · ${G.kp.wreck.parts}</b></div><div class="kv"><span>Empty deep boxes here</span><b>${G.boxes||0}</b></div>${btn('Open Rowan','view','data-v="house" data-h="rowan"','wide')}`;
         }else body=`<p class="desc">${d.desc}</p>`;
     }
     if(s.kind==='tile'&&isHH(s.k)){
@@ -665,7 +664,7 @@ function renderPanel(e){
 function yardName(){return G.mi===0?'Home yard':mapDef().name;}
 function capLine(){
     const c=capNext();
-    return`<div class="kv"><span>${yardName()}</span><b>${G.hives.length} of ${homeCap()} hives${G.mi===0&&G.shedFound?` · ${G.boxes||0} spare box${G.boxes===1?'':'es'}`:''}</b></div>
+    return`<div class="kv"><span>${yardName()}</span><b>${G.hives.length} of ${homeCap()} hives${G.mi===0?` · ${G.boxes||0} empty deep${G.boxes===1?'':'s'}`:''}</b></div>
       <p class="hint">${c.open?`Room for a ${ordinal(c.to)} hive here is open in Upgrades.`:`Next slot here: ${Math.min(c.healed,c.hex)} of ${c.hex} hexes healed.`}</p>`;
 }
 // Send out / Move / Bring home for hive hv on the active map (B24 section 4)

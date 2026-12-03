@@ -5,7 +5,7 @@ window.manageHive=function(opts,onSplit){
       const e=econ();
       const A=jobAuto;
       const need=Math.min(Math.max(3,Math.ceil((LAY[effMode()]*6+4)/4)+1),Math.max(3,Math.ceil(G.bees*0.2)));if(!A('nurses')&&G.nurses<need)bump('nurses',need);
-      const pn=opts.proc==='full'?Math.min(Math.ceil((e.nectarIn+G.nectar*0.5)/1.2)+1,Math.ceil(G.bees*0.3)):Math.min(14,Math.ceil(e.nectarIn/1.2)+1,Math.max(2,Math.ceil(G.bees*0.1)));if(!A('processors')){if(G.processors<pn)bump('processors',pn);if(G.processors>pn+3)G.processors=pn+3;}
+      const pn=opts.proc==='full'?Math.min(Math.ceil((e.nectarIn+G.nectar*0.5)/PROC_RATE)+1,Math.ceil(G.bees*0.3)):Math.min(14,Math.ceil(e.nectarIn/PROC_RATE)+1,Math.max(2,Math.ceil(G.bees*0.1)));if(!A('processors')){if(G.processors<pn)bump('processors',pn);if(G.processors>pn+3)G.processors=pn+3;}
       if(!A('guards')&&G.year>=2&&G.guards<guardsNeeded())bump('guards',guardsNeeded());
       const wantB=G.bees>60?Math.min(8,Math.ceil(G.bees/50)):2;if(!A('builders')&&G.builders<wantB)bump('builders',wantB);
       if(!owns('a_deep')&&opts.deepen&&G.bees>150&&!G.deepen&&(G.combLvl||0)<3&&G.season!=='Winter')G.deepen=true;
@@ -18,7 +18,7 @@ window.manageHive=function(opts,onSplit){
       const eager=opts.split&&G.bees>=opts.split&&G.hives.length<(opts.maxHives||3);
       if(G.swarm>=70||eager||(opts.splitFull!==false&&canSplit().ok)){   // a player splits as soon as the hive is Full
         if(canSplit().ok){const ks=Object.keys(G.tiles).filter(k=>!siteError(k)).sort((a,b)=>G.tiles[b].stage-G.tiles[a].stage);if(ks[0]){doSplit(ks[0]);onSplit&&onSplit();}}
-        else if(G.swarm>=70&&G.honey>20)prepSwarm();
+        else if(G.swarm>=70&&G.honey>20*LBS)prepSwarm();
       }
 };
 window.runSim2=function(opts){

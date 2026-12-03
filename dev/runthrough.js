@@ -19,12 +19,16 @@ window.__runthrough=async function(opts){
     // (SVG shapes have no offsetParent, so they count as visible when they take up room on screen)
     const vis=b=>b.isConnected&&!b.disabled&&(b.offsetParent!==null||(b instanceof SVGElement&&b.getBoundingClientRect().width>0));
     const press=where=>{
-        // every visible button with an action, pressed once per round
-        const all=[...document.querySelectorAll('[data-a]')].filter(b=>vis(b)&&!SKIP.has(b.dataset.a));
-        const bs=all.filter(b=>!NAV.has(b.dataset.a)).concat(all.filter(b=>NAV.has(b.dataset.a)));
-        for(const b of bs){if(!vis(b))continue;const a=b.dataset.a;pressed[a]=(pressed[a]||0)+1;
+        // every visible button with an action, pressed once per round. A press redraws the screen, so the
+        // buttons are found again after each one (the first version only ever pressed the first button on a screen)
+        const done=new Set(),sig=b=>b.dataset.a+'|'+JSON.stringify(Object.assign({},b.dataset))+'|'+(b.textContent||'').slice(0,40);
+        for(let guard=0;guard<200;guard++){
+            const all=[...document.querySelectorAll('[data-a]')].filter(b=>vis(b)&&!SKIP.has(b.dataset.a)&&!done.has(sig(b)));
+            const b=all.find(x=>!NAV.has(x.dataset.a))||all[0];if(!b)break;
+            done.add(sig(b));const a=b.dataset.a;pressed[a]=(pressed[a]||0)+1;
             try{b.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));}catch(e){errors.push(`${where} ${a}: ${e.stack||e}`);}
             document.querySelectorAll('.ov.show').forEach(o=>{if(o.id!=='ov-g')o.classList.remove('show');});
+            if(NAV.has(a))break;   // the screen changed: this screen is done
         }
         check(where);
     };
@@ -32,7 +36,7 @@ window.__runthrough=async function(opts){
         for(let round=0;round<(opts.rounds||2);round++){
             for(let mi=0;mi<G.maps.length;mi++){
                 goMap(mi);
-                for(const v of['map','hive','colony','house','shop']){
+                for(const v of['map','hive','supers','colony','house','shop']){
                     const show=()=>{try{if(G.mi!==mi)goMap(mi);setView(v);renderAll();}catch(e){errors.push(`view ${v}: ${e.stack||e}`);}};
                     show();
                     // every sub-tab of this view (the Colony and Honey House tabs)

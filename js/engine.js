@@ -5,19 +5,42 @@ const SCOL={Spring:'#5fd07a',Summer:'#f0c838',Fall:'#e07a30',Winter:'#8ab8e8'};
 const STG=['Barren','Sparse','Recovering','Thriving'];
 const STAGE_MULT=[0.25,0.6,1,1.3];
 const LAY={conserve:2,normal:4,overdrive:7};      // eggs per day
-const DEEP_CAPS=[1.5,2,2.5,3];   // lb one storage cell holds, by comb level
-const DEEP_COST=[0.15,0.25,0.35]; // lb honey (wax) to deepen one cell to the next level
+// Version 2 (B27): honey is in real-feeling pounds. Everything a hive makes or eats is scaled by LBS, so a
+// full deep holds about what a real one does and a strong hive needs about 40 lb for winter.
+const LBS=0.25;
+const DEEP_CAPS=[0.5,0.58,0.66,0.75];   // lb one storage cell holds, by comb level: a deep full of honey is about 45 lb, a super about 40 (real-feeling)
+const DEEP_COST=[0.15,0.25,0.35].map(v=>v*LBS); // lb honey (wax) to deepen one cell to the next level
 const DEEP_RATE=1.5;     // cells one builder deepens per day
-const CELL_COST=0.4;     // lb honey (as wax) per new cell
+const CELL_COST=0.4*LBS;     // lb honey (as wax) per new cell
 const BUILD_RATE=0.5;    // cells per builder per day
-const PROC_RATE=1.2;     // lb nectar per processor per day
+const PROC_RATE=1.2*LBS;     // lb nectar per processor per day
 const PROC_EFF=0.75;     // nectar → honey
 const NURSE_CAP=4;       // larvae one nurse can feed
-const LARVA_COST=0.04;   // lb honey per larva per day
-const ADULT_COST=0.04,WINTER_COST=0.03;   // winter is twice as long now (30 days), so it costs half per day
-const FORAGE_K=0.05;     // nectar per bee per forage point per day (B21: lowered from 0.07)
+const LARVA_COST=0.04*LBS;   // lb honey per larva per day
+const ADULT_COST=0.04*LBS,WINTER_COST=0.03*LBS;   // winter is twice as long now (30 days), so it costs half per day
+const FORAGE_K=0.05*LBS;     // nectar per bee per forage point per day (B21: lowered from 0.07)
 const MAX_COMB_R=9;      // 271 cells (B21: lowered from 12)
 const MAX_CELLS=3*MAX_COMB_R*(MAX_COMB_R+1)+1;
+// deep boxes (B27 section 4): the brood nest is boxes, each 90 cells. A hive draws no more comb than its
+// boxes hold; three deeps are the old full comb.
+const DEEP_CELLS=90,MAX_DEEPS=3;
+const SWARM_CELL=5*LBS;   // honey a queen cell costs
+// ── ROWAN AND THE WRECK (B27, B28, B29): money in credits, salvage before forests, Halloran over the radio ──
+const START_MONEY=100;
+const WRECK={boards:60,parts:6};
+const RJOB={   // Rowan does one job at a time; a job's boards and parts are set aside when it's queued
+    salvage:{name:'Salvage the wreck',days:2},
+    radio:  {name:'Fix the radio',days:3,boards:10,parts:2},
+    deep:   {name:'Build a deep box',days:1,boards:6},
+    super:  {name:'Build a super',days:1,boards:4},
+    frames: {name:'Build a set of frames',days:1,boards:2},
+};
+const SALVAGE_BOARDS=10,RJOB_QUEUE=4;
+const ORDER={sugar:{name:'Sugar syrup',unit:'bucket (5 gallons)',price:40},deep:{name:'Deep box',unit:'box',price:60},
+    super:{name:'Super',unit:'box',price:45},frames:{name:'Frames',unit:'set',price:25}};
+const POD_DAYS=3,COMB_PRICE=5,HH_PRICE=1200,PKG_PRICE=250,HARVEST_HIVES=3;
+const FEED_LB=10,FEED_RATE=3,GAL_PER_BUCKET=5;   // a gallon of syrup is about 10 lb of stores; the bees take 3 lb a day
+function cr(v){return`${money(v)} cr`;}
 // bees die faster instead of laying slower (B01, B21): share that dies each day
 const DEATH={forager:.025,house:.010,winter:.004};
 const TILE_SLOTS=[8,12,16,20];   // foragers one tile can feed per day, by health stage (all hives together)
@@ -30,7 +53,7 @@ const REACH_AT=[80,180]; // bees for forage reach 2 and 3
 // ── THE HOME HIVE CAP (B21, B22) ──
 // Starts at 3. Each raise is unlocked by healing hexes, then bought with money (paid in parts).
 const CAP_START=3;
-const CAP_STEPS=[{hex:25,price:1500},{hex:50,price:5000},{hex:80,price:12000}];
+const CAP_STEPS=[{hex:25,price:500},{hex:50,price:1700},{hex:80,price:4000}];   // a third of the old prices (Dylan 12-01)
 // outyards (B24): every other map starts with room for 2, and raises the same way, a little cheaper
 const OUT_CAP_START=2;
 const OUT_CAP_STEPS=[{hex:12,price:2000},{hex:24,price:6000},{hex:40,price:14000}];
@@ -145,9 +168,9 @@ function makeMap(id){
             const t=pick({BARE:9,DEAD_ZONE:R===2?5:6,WATER:1,STRUCTURE:R===3?1:0});
             tiles[hkey(q,r)]={q,r,type:t,stage:0};
         });
-        // the old shed: always two hexes out, with three spare hive boxes inside (B21)
+        // the wreck of the Seedling (B28): two hexes out, where Rowan came down. It's the shed and the salvage.
         const[sq,sr]=ringCells(2)[~~(Math.random()*12)];
-        tiles[hkey(sq,sr)]={q:sq,r:sr,type:'STRUCTURE',stage:0,shed:true};
+        tiles[hkey(sq,sr)]={q:sq,r:sr,type:'STRUCTURE',stage:0,wreck:true};
         return tiles;
     }
     // an outyard: a clearing just greening, then bare ground and a little water
@@ -182,7 +205,7 @@ function makeComb(){
 // (G.bees, G.honey, G.comb ...) through accessors, so the rest of the code reads like one hive.
 function makeHive(q,r,name,id){
     return{id,q,r,name,
-        bees:15,honey:16,nectar:0,nurses:3,processors:2,builders:1,guards:0,
+        bees:15,honey:4,nectar:0,deeps:1,feed:0,nurses:3,processors:2,builders:1,guards:0,
         fa:{},pa:{},scouts:[],comb:makeComb(),qMode:'normal',newComb:'auto',swarm:0,frad:1,
         combLvl:0,deepDone:0,_sN:0,deepen:false,_dp:0,_bf:0,_df:0,_low:0,_warn:{},
         _nIn:0,_hIn:0,_born:0,_died:0,_wW:false,_w82:false,_wasLow:false,
@@ -224,11 +247,12 @@ function newState(){
     const start=Object.keys(tiles).filter(k=>tiles[k].stage>=1&&TD[tiles[k].type].forage).sort((a,b)=>val(b)-val(a))[0];
     const home=makeHive(0,0,'Home hive',1);
     if(start)home.fa={[start]:8};
-    home.hist=['Year 1, Spring 1: a swarm settles in a land gone quiet.'];
+    home.hist=['Year 1, Spring 1: the hive came down with the Seedling, and lived.'];
     hm.hives=[home];
-    return bindHive(bindMap({
+    const wreck=Object.keys(tiles).find(k=>tiles[k].wreck);
+    const o=bindHive(bindMap({
         maps:[hm],mi:0,travel:[],
-        boxes:0,shedFound:false,
+        boxes:2,shedFound:true,   // two empty deep boxes in the wreck (B27 section 3)
         wx:makeWeather(1),wxType:'gentle',wxNext:rollYearType(2),
         _ys:{honey:0,healed:0,hives:1,swarms:0,dead:0,wx:'gentle'},_swarmsLost:0,_hivesLost:0,
         _hid:1,
@@ -237,15 +261,19 @@ function newState(){
         _nt:30,_totH:0,_peakB:15,_ach:{},
         _wintersS:0,_tilesRestored:0,_colonyName:'',_maxHives:1,_landPrev:0,
         up:{},_open:{},
-        kp:null,_kDue:false,
+        kp:null,_kDue:false,_pkg:0,
         view:'map',sel:null,_dt:0,cams:{},
     }));
+    // Rowan is here from day one (B27). keeper.js loads after this file, so it gives the very first state its Rowan.
+    if(typeof newKeeper==='function')o.kp=newKeeper(wreck);
+    return o;
 }
 let G=newState();
 const TRANSIENT=['view','sel','_dt','cams','paused','ctab','placing','_capv'];
 const SPEEDS=[0.5,1,2,3,6];   // 1x is half the old pace
 // v9: maps (home plus outyards). A v8 save moves in as the home map; anything older is left behind.
-const SK='apiary_v9',SK_OLD='apiary_v8';
+// v10: Version 2 (B27). A fresh save: the start is completely different, so older saves don't carry over.
+const SK='apiary_v10',SK_OLD='apiary_v10';
 function save(){try{const o={};Object.keys(G).forEach(k=>{if(!TRANSIENT.includes(k))o[k]=G[k];});localStorage.setItem(SK,JSON.stringify(o));}catch(e){}lifeSave();}
 // lifetime record: kept under its own key, so it survives replays
 const LK='apiary_life';
@@ -267,6 +295,7 @@ function load(){
             m.hives=m.hives.map(fix);if(!(m.ci>=0&&m.ci<m.hives.length))m.ci=0;
         });
         G.travel.forEach(t=>t.h=fix(t.h));
+        if(G.kp){const b=newKeeper(G.kp.site),st0=b.st;G.kp=Object.assign(b,G.kp);G.kp.st=Object.assign(st0,G.kp.st);}   // fields added later get defaults
         if(!G._homeFull&&G.maps[0].hives.length>=CAP_START)G._homeFull=G.year-1;   // a full yard from before maps: Greenwood opens this summer
         G._hid=Math.max(G._hid||1,...allHives().map(h=>h.id),...G.travel.map(t=>t.h.id));
         G.view='map';G.sel=null;G._dt=0;G.cams={};G.placing=false;
@@ -342,7 +371,10 @@ function broodStats(){
     }
     return{eggs,larvae,capped,empty,dead,total};
 }
+// the most cells this hive's deep boxes hold (the queen's cell plus 90 a deep)
+function combMax(h){return 1+((h||H()).deeps||1)*DEEP_CELLS;}
 function nextFrontier(){
+    if(Object.keys(G.comb).length>=combMax())return null;   // every deep is drawn: add a box
     let best=null,bd=1e9;
     for(const k of Object.keys(G.comb)){
         const{q,r}=kq(k);
@@ -438,15 +470,17 @@ function capPayIn(v){
     v=Math.min(v,c.price-c.paid,G.kp.money);if(v<=0)return false;
     spend('build',v);G.capPaid=(G.capPaid||0)+v;
     if(G.capPaid>=c.price-1e-6){G.capN=c.to;G.capPaid=0;toast(`Room for a ${ordinal(c.to)} hive at ${mapDef().short==='Home'?'home':mapDef().name}. The yard holds ${c.to} now.`,'mile');hap([60,30,60]);}
-    else toast(`Paid $${money(v)} toward room for a ${ordinal(c.to)} hive. $${money(c.price-G.capPaid)} left.`,'green');
+    else toast(`Paid ${money(v)} cr toward room for a ${ordinal(c.to)} hive. ${money(c.price-G.capPaid)} cr left.`,'green');
     return true;
 }
 function ordinal(n){return n+(['th','st','nd','rd'][(n%100>10&&n%100<14)?0:Math.min(n%10,4)%4]||'th');}
 // a hive's state (B19): Growing, Full, Ready. Strength = how much of the comb cap it fills.
-function hiveStrength(h){const cells=Object.keys(h.comb).length;return Math.min(cells/MAX_CELLS,h.bees/(MAX_CELLS*0.6));}
+// strength is measured against the hive's own boxes, but never less than two deeps: a one-deep hive is never
+// Full, so only a strong hive can be split (the harness caught a 90-bee split being split again the next day)
+function hiveStrength(h){const cells=Object.keys(h.comb).length,mx=Math.max(combMax(h),1+2*DEEP_CELLS);return Math.min(cells/mx,h.bees/(mx*0.6));}
 function hiveCondition(h){
     if(h.qless>0)return{t:'No laying queen',ok:false};
-    if(h.honey<1&&G.season!=='Winter')return{t:'Hungry',ok:false};
+    if(h.honey<0.25&&G.season!=='Winter')return{t:'Hungry',ok:false};
     if(h.bees<25)return{t:'Weak',ok:false};
     return{t:'Good',ok:true};
 }
@@ -462,7 +496,6 @@ function checkLand(){
     const r=landRank();
     if(r>(G._landPrev||0)){
         G._landPrev=r;toast(LAND_MSG[r],'mile');
-        if(r===3)setTimeout(()=>toast('Someone has been watching. A researcher has noticed your territory.','mile'),3500);
     }
 }
 function genColonyName(){

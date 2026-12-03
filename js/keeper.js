@@ -5,13 +5,13 @@
 const SUP_CELLS=80,SUP_W=10,SUP_H=8,MAX_SUP=3;
 const SUP_CREW=0.06;          // share of a hive's bees that build in the supers
 const SUP_UP=0.9;             // brood box stores full enough that the bees move up
-const WAX_DRAW=0.05,WAX_CAP=0.02;   // lb wax per trimmed drawn cell, per cell of one level
+const WAX_DRAW=0.05*LBS,WAX_CAP=0.02*LBS;   // lb wax per trimmed drawn cell, per cell of one level
 const JAR_LB={pint:1.35,quart:2.6},JAR_PRICE={pint:15,quart:25};
 const SUPPLY={pint:1.25,quart:1.75,wick:0.15};
 const WAXG={block:{lb:1,price:10,name:'Wax block'},votive:{lb:0.1,price:4,name:'Votive candle'},pillar:{lb:0.5,price:14,name:'Pillar candle'}};
 const COOP={Spring:3.2,Summer:2.6,Fall:3.0,Winter:3.6};
 const ROAD={Spring:3,Summer:4,Fall:6,Winter:2};
-const WAX_RES=6;              // lb raw wax kept back for foundation
+const WAX_RES=2;              // lb raw wax kept back for foundation
 const MACH={
     unc: {name:'Uncapper',    lv:['Knife table','Heated knife','Uncapping machine'],rate:[2,5,12],cost:[150,600,3000],unit:'boxes',op:true},
     ext: {name:'Extractor',   lv:['Hand crank','Motor 6-frame','Radial 20-frame'],rate:[1,4,12],cost:[300,1500,6000],unit:'boxes',op:true,cold:true},
@@ -34,18 +34,20 @@ const LINE=['unc','ext','bot','melt','cand'];
 const CAND_MIX=['votive','votive','pillar'];
 const CAND_WAX=(0.1+0.1+0.5)/3;
 
-function newKeeper(hh){
+// Rowan, from day one (B27, B28). The Honey House (hh) is bought later; until then he works from the wreck.
+function newKeeper(site){
     const c={};
     ['in','unc','ext','tank','bot','out'].forEach((k,i)=>{const[q,r]=ringCells(1)[i];c[hkey(q,r)]={k,lv:1,tray:[],h:0,w:0,prog:0};});
-    return{name:'Rowan',money:0,debt:0,hh,since:G.year,
-        st:{u:6,d:0,l1:0,l2:0,full:[],wax:0,boards:0,pint:24,quart:12,wick:0},shelf:12,
+    return{name:'Rowan',money:START_MONEY,debt:0,hh:null,site,since:1,
+        st:{u:3,d:0,l1:0,l2:0,full:[],wax:0,boards:0,parts:0,fr:0,pint:24,quart:12,wick:0},shelf:12,
+        wreck:{boards:WRECK.boards,parts:WRECK.parts},radio:false,job:null,jq:[],orders:[],sugar:0,comb:0,combSold:0,
         goods:{pint:0,quart:0,block:0,votive:0,pillar:0},
         fl:{R:1,c},bk:{at:null,txt:'Waiting for the first supers'},
         ws:[],_wid:0,mills:{},stall:false,
         set:{cut:false,keep:6,mix:2},
         wd:0,coopWk:0,acc:{road:0,store:0,gift:0},
         jarsSold:0,candlesMade:0,
-        wk:{in:{},out:{}},hist:[],yr:{y:G.year,in:0,out:0},life:0,
+        wk:{in:{},out:{}},hist:[],yr:{y:1,in:0,out:0},life:0,
         guide:0,_bot:0,_cand:0,_road:0,_mkt:false};
 }
 const K=()=>G.kp;
@@ -54,11 +56,132 @@ const K=()=>G.kp;
 function earn(cat,v){const k=K();if(v<=0)return;k.money+=v;k.wk.in[cat]=(k.wk.in[cat]||0)+v;k.yr.in+=v;k.life+=v;}
 function spend(cat,v){const k=K();k.money-=v;k.wk.out[cat]=(k.wk.out[cat]||0)+v;k.yr.out+=v;}
 function pay(cat,v,what){
-    if(K().money<v-1e-6){toast(`Not enough money for ${what} ($${money(v)} needed)`,'warn');return false;}
+    if(K().money<v-1e-6){toast(`Not enough money for ${what} (${money(v)} cr needed)`,'warn');return false;}
     spend(cat,v);return true;
 }
 function money(v){return Math.round(v).toLocaleString('en-US');}
 function cents(v){return v.toFixed(2);}
+
+// ── ROWAN'S DAY (B29 section 7): one job at a time, a few queued ────────────────
+// Anything at a hive is instant. Salvage, building and repairs take days.
+function jobBoards(j){return RJOB[j].boards||0;}
+function salvageLeft(){const k=K();return k.wreck.boards+k.wreck.parts;}
+function salvageQueued(){const k=K();return(k.job&&k.job.t==='salvage'?1:0)+k.jq.filter(j=>j.t==='salvage').length;}
+// null if Rowan can take job t on now, otherwise why not
+function jobError(t){
+    const k=K(),J=RJOB[t];if(!J)return'Unknown job';
+    if(k.jq.length>=RJOB_QUEUE)return`Rowan has ${RJOB_QUEUE} jobs waiting already`;
+    if(t==='salvage'&&salvageQueued()*SALVAGE_BOARDS>=k.wreck.boards&&salvageQueued()>=k.wreck.parts)return'The wreck has nothing left to salvage';
+    if(t==='radio'&&(k.radio||(k.job&&k.job.t==='radio')||k.jq.some(j=>j.t==='radio')))return'The radio is already fixed or on the list';
+    if((J.boards||0)>k.st.boards)return`Needs ${J.boards} boards (you have ${k.st.boards})`;
+    if((J.parts||0)>k.st.parts)return`Needs ${J.parts} parts (you have ${k.st.parts})`;
+    return null;
+}
+function addJob(t){
+    const k=K(),err=jobError(t);if(err){toast(err,'warn');return false;}
+    const J=RJOB[t];k.st.boards-=J.boards||0;k.st.parts-=J.parts||0;
+    k.jq.push({t,left:J.days});
+    if(!k.job)startJob();
+    toast(k.job&&k.job===k.jq[0]?`Rowan starts: ${J.name.toLowerCase()}.`:`Rowan will ${J.name.toLowerCase()} next.`,'green');
+    return true;
+}
+function startJob(){const k=K();if(!k.job&&k.jq.length)k.job=k.jq.shift();}
+// a queued job can be dropped, and what was set aside for it comes back
+function dropJob(i){
+    const k=K(),j=i<0?k.job:k.jq[i];if(!j)return;
+    const J=RJOB[j.t];k.st.boards+=J.boards||0;k.st.parts+=J.parts||0;
+    if(i<0){k.job=null;startJob();}else k.jq.splice(i,1);
+}
+function rowanDay(){
+    const k=K();startJob();
+    if(!k.job){k.bk={at:null,txt:k.hh?k.bk.txt:'Resting at the wreck'};return;}
+    const j=k.job;j.left--;
+    if(j.left>0){k.bk={at:null,txt:`${RJOB[j.t].name}: ${j.left} day${j.left>1?'s':''} left`};return;}
+    k.job=null;finishJob(j.t);startJob();
+}
+function finishJob(t){
+    const k=K();
+    if(t==='salvage'){
+        const b=Math.min(SALVAGE_BOARDS,k.wreck.boards);k.wreck.boards-=b;k.st.boards+=b;
+        const p=k.wreck.parts>0?1:0;k.wreck.parts-=p;k.st.parts+=p;
+        toast(`Rowan pulled ${b} boards${p?' and a part':''} out of the wreck.${salvageLeft()?'':' The Seedling is stripped bare.'}`,'green');
+    }
+    if(t==='radio'){
+        k.radio=true;
+        showStory('📻','The radio','Static, then a voice. A trader named Halloran, in orbit, answered the beacon. They\'ll buy.',
+            'Halloran buys rough comb and sends down sugar, boxes and frames in drop pods. Find it all under Rowan.');
+    }
+    if(t==='deep'){G.boxes=(G.boxes||0)+1;toast('A new deep box is ready. Add it to a hive, or keep it for a split.','green');}
+    if(t==='super'){k.st.u++;toast('A new super is ready in the Storehouse.','green');}
+    if(t==='frames'){k.st.fr++;toast('A set of frames is ready. The next empty super you put on gets them.','green');}
+}
+// ── HALLORAN (B28): orders arrive by drop pod ────────────────────────────────
+function order(t,n){
+    const k=K(),O=ORDER[t];if(!O)return false;
+    if(!k.radio){toast('Fix the radio first. Then Halloran can send things down.','warn');return false;}
+    if(!pay('supplies',O.price*n,`${n} ${O.name.toLowerCase()}`))return false;
+    k.orders.push({t,n,days:POD_DAYS});
+    toast(`Ordered. The drop pod lands in ${POD_DAYS} days.`,'green');
+    return true;
+}
+function ordersDay(){
+    const k=K();
+    k.orders.slice().forEach(o=>{
+        if(--o.days>0)return;
+        k.orders.splice(k.orders.indexOf(o),1);
+        if(o.t==='sugar')k.sugar+=o.n*GAL_PER_BUCKET;
+        if(o.t==='deep')G.boxes=(G.boxes||0)+o.n;
+        if(o.t==='super')k.st.u+=o.n;
+        if(o.t==='frames')k.st.fr+=o.n;
+        toast(`A drop pod lands by the wreck: ${o.n} ${ORDER[o.t].name.toLowerCase()}${o.t==='sugar'?` (${o.n*GAL_PER_BUCKET} gallons)`:''}.`,'green');
+    });
+}
+// rough comb (B27 section 5): the poor man's harvest. The comb is cut out and lost; the bees draw it again.
+function cutComb(i){
+    const s=G.sup[i];if(!s)return false;
+    if(G.season==='Winter'){toast('The hives stay closed in winter','warn');return false;}
+    if(s.honey<0.5){toast('There\'s hardly any honey in this super yet','warn');return false;}
+    const lb=s.honey;K().comb+=lb;
+    s.d=0;s.L=0;s.dp=0;s.honey=0;delete s.unc;
+    histAdd(H(),`gave up ${f1(lb)} lb of rough comb.`);
+    toast(`Cut out ${f1(lb)} lb of rough comb. The bees have to draw that super again.`,'green');
+    return true;
+}
+function sellComb(){
+    const k=K();if(!k.radio){toast('Fix the radio first. Halloran is the only buyer.','warn');return false;}
+    if(k.comb<0.1)return false;
+    const lb=k.comb,v=lb*COMB_PRICE;k.comb=0;k.combSold+=lb;earn('comb',v);
+    toast(`Halloran took ${f1(lb)} lb of rough comb for ${cr(v)}.`,'green');
+    return true;
+}
+// sugar syrup (B27 section 6): any season but winter, and only what Rowan has bought
+function feedHive(gal){
+    const k=K();
+    if(G.season==='Winter'){toast('No feeding in winter. The syrup would chill the cluster. Feed in fall.','warn');return false;}
+    if(k.sugar<gal){toast(k.radio?'No syrup on hand. Order sugar from Halloran.':'No syrup on hand. Fix the radio to order sugar.','warn');return false;}
+    k.sugar-=gal;G.feed=(G.feed||0)+gal*FEED_LB;
+    toast(`${gal} gallon${gal>1?'s':''} of syrup on ${H().name}. The bees take it up over the next few days.`,'green');
+    return true;
+}
+// the bees take the syrup into storage a little each day (in winter it sits untouched)
+function feedDay(){
+    if(!(G.feed>0)||G.season==='Winter')return;
+    const m=Math.min(G.feed,FEED_RATE,Math.max(0,capacity()-G.honey-G.nectar));
+    G.honey+=m;G.feed-=m;if(G.feed<0.01)G.feed=0;
+}
+// what a hive needs to reach the first spring flowers: the winter, plus the first ten days of spring
+function springNeed(){return winterNeed()+Math.ceil(G.bees*ADULT_COST*10);}
+function buyHouse(){
+    const k=K();
+    if(k.hh)return false;
+    if(!k.radio){toast('Fix the radio first. Halloran sends the parts.','warn');return false;}
+    if(!pay('build',HH_PRICE,'the Honey House'))return false;
+    k.hh=k.site;
+    showStory('🏠','The Honey House','The hold smells like wax now. Better than smoke.',
+        hiveCount()>=HARVEST_HIVES?'Pulled supers go through the Honey House and keep their comb.':`Harvest opens once you have ${HARVEST_HIVES} hives. Until then, rough comb is the only honey you can sell.`);
+    return true;
+}
+function harvestOpen(){const k=K();return!!(k&&k.hh&&hiveCount()>=HARVEST_HIVES);}
 
 // ── SUPERS ON THE HIVES (G.* is the active hive) ──────────────────────────────
 function boxOf(t){return t==='u'?{d:0,L:0,dp:0,honey:0}:{d:SUP_CELLS,L:t==='d'?0:+t[1],dp:0,honey:0};}
@@ -135,17 +258,21 @@ function putSuper(t){
     if(G.season==='Winter'){toast('The hives stay closed in winter. Supers go on in spring.','warn');return;}
     if(G.sup.length>=MAX_SUP){toast(`A hive takes ${MAX_SUP} supers at most`,'warn');return;}
     if(!(k.st[key]>0)){toast('None of those in the Storehouse','warn');return;}
-    k.st[key]--;G.sup.push(boxOf(t));
+    k.st[key]--;const b=boxOf(t);
+    // drawn boxes keep their frames; an empty one takes a set of frames if there is one (B27: frames come from boards)
+    if(t!=='u')b.fr=true;else if(k.st.fr>0){k.st.fr--;b.fr=true;}
+    G.sup.push(b);
     if(k.guide<1)k.guide=1;
-    toast(`${{u:'An undrawn',d:'A drawn',l1:'An L1',l2:'An L2'}[t]} super goes on ${H().name}`,'green');
+    toast(`${{u:b.fr?'An empty, framed':'A frameless',d:'A drawn',l1:'An L1',l2:'An L2'}[t]} super goes on ${H().name}`,'green');
 }
 function pullSuper(i){
     if(G.season==='Winter'){toast('Supers are locked on the hives until spring','warn');return false;}
     const s=G.sup[i];if(!s)return false;
+    if(!s.fr&&s.honey>=0.15){toast('This super has no frames, so it can\'t go through an extractor. Cut the comb out instead.','warn');return false;}
     if(shelfFree()<1){toast('The Storehouse shelf is full. Expand it, or let the Honey House catch up.','warn');return false;}
     G.sup.splice(i,1);
     // an empty box skips the line: it is trimmed and knocked down right away
-    if(s.honey<0.5){uncapBox(s);delete s.unc;K().st[boxState(s)]++;return true;}
+    if(s.honey<0.15){uncapBox(s);delete s.unc;if(!s.fr){s.d=0;s.L=0;s.dp=0;}const st=boxState(s);K().st[st]++;if(st==='u'&&s.fr)K().st.fr++;return true;}
     K().st.full.push(s);
     if(K().guide<3)K().guide=3;
     return true;
@@ -170,7 +297,7 @@ function returnBox(b){
     if(k.set.cut&&b.d>=SUP_CELLS&&drawnOwned()>Math.max(6,k.set.keep)){
         k.st.wax+=SUP_CELLS*WAX_DRAW+b.L*SUP_CELLS*WAX_CAP;b.d=0;b.L=0;
     }
-    const s=boxState(b);k.st[s]++;
+    const s=boxState(b);k.st[s]++;if(s==='u'&&b.fr)k.st.fr++;
 }
 
 // ── THE FLOOR ─────────────────────────────────────────────────────────────────
@@ -276,7 +403,10 @@ function lineIdx(key){return LINE.indexOf(K().fl.c[key].k);}
 function keeperDay(){
     const k=K();if(!k)return;
     const worked=new Set();
+    rowanDay();ordersDay();
     millsDay(worked);
+    // no Honey House yet: Rowan works from the wreck, and the week still turns over
+    if(!k.hh){if(++k.wd>=7)weekEnd();if(G.year!==k.yr.y)k.yr={y:G.year,in:0,out:0};return;}
     feedIn();
     // the market comes first: the beekeeper goes if nobody is hired to sell
     k._mkt=false;
@@ -294,6 +424,7 @@ function keeperDay(){
     feedIn();
     // the beekeeper works the most backed-up station, in 25% chunks
     if(k._mkt)k.bk={at:null,txt:'At the farmers market today'};
+    else if(k.job)k.bk={at:null,txt:`${RJOB[k.job.t].name}: ${k.job.left} day${k.job.left>1?'s':''} left`};
     else beekeeperDay();
     feedIn();
     sellDay();
@@ -310,7 +441,7 @@ function keeperDay(){
     keeperGuide();
 }
 function feedIn(){
-    const k=K();
+    const k=K();if(!harvestOpen())return;   // the harvest lock (B27): 3 hives and the Honey House
     Object.keys(k.fl.c).filter(n=>k.fl.c[n].k==='in').forEach(n=>{
         linked(n,'unc').map(u=>k.fl.c[u]).sort((a,b)=>a.tray.length-b.tray.length).forEach(u=>{
             while(k.st.full.length&&u.tray.length<trayCap(u))u.tray.push(k.st.full.shift());
@@ -391,7 +522,7 @@ function payday(){
     });
     if(left.length){
         k.ws=k.ws.filter(w=>!left.includes(w));
-        toast(`Payday came up short. ${left.length} worker${left.length>1?'s':''} walked off. You owe $${money(k.debt)}, and can't hire until it's paid.`,'warn');
+        toast(`Payday came up short. ${left.length} worker${left.length>1?'s':''} walked off. You owe ${money(k.debt)} cr, and can't hire until it's paid.`,'warn');
         hap([200,100,200]);
     }
 }
@@ -443,7 +574,7 @@ function sellCoop(lb){
     const v=coopValue(lb);
     let left=lb;Object.values(k.fl.c).filter(c=>c.k==='tank').forEach(t=>{const m=Math.min(t.h,left);t.h-=m;left-=m;});
     k.coopWk+=lb;earn('coop',v);
-    toast(`Sold ${money(lb)} lb to the co-op for $${money(v)}`,'green');
+    toast(`Sold ${money(lb)} lb to the co-op for ${money(v)} cr`,'green');
 }
 function buySupply(t,n){
     const v=SUPPLY[t]*n;
@@ -452,7 +583,7 @@ function buySupply(t,n){
 }
 function hire(){
     const k=K();
-    if(k.debt>0){toast(`You owe $${money(k.debt)}. Pay it before hiring anyone.`,'warn');return;}
+    if(k.debt>0){toast(`You owe ${money(k.debt)} cr. Pay it before hiring anyone.`,'warn');return;}
     k.ws.push({id:++k._wid,name:WORKER_NAMES[(k._wid-1)%WORKER_NAMES.length],at:null,owed:0,days:0,today:false});
     toast('Someone new is ready to work. Put them on a station, a mill or the market stall.','green');
 }
@@ -460,7 +591,7 @@ const WORKER_NAMES=['Ada','Bo','Cal','Dee','Eli','Fern','Gus','Hal','Ivy','Jo','
 function payDebt(v){
     const k=K();v=Math.min(v,k.debt,k.money);if(v<=0)return;
     spend('debt',v);k.debt-=v;if(k.debt<0.01)k.debt=0;
-    toast(k.debt?`Paid $${money(v)}. $${money(k.debt)} still owed.`:'Debt paid off. You can hire again.','green');
+    toast(k.debt?`Paid ${money(v)} cr. ${money(k.debt)} cr still owed.`:'Debt paid off. You can hire again.','green');
 }
 
 // ── BUILDING THE FLOOR ────────────────────────────────────────────────────────
@@ -521,6 +652,7 @@ function honeyHouseSite(){
     return{k:nb.find(k=>G.tiles[k].type==='WATER')||nb[0]||hkey(h.q+1,h.r),camp:true};
 }
 function keeperArrive(){
+    return;   // Version 2: Rowan is here from day one
     if(G.kp||!G._kDue)return;
     const site=honeyHouseSite();
     G.kp=newKeeper(site.k);G.kp.camp=site.camp;
@@ -537,8 +669,8 @@ function keeperBegin(){
     toast(`Rowan has 6 empty supers. Open Supers and put them on your hives.`,'mile');
 }
 // short guided steps, each shown only once it matters
-const GUIDE=['Put your first supers on. Open Supers, then tap an empty slot.',
-    'Supers are on. The bees move up once the brood box is 90% full of stores.',
+const GUIDE=['First: salvage the wreck and fix the radio, under Rowan. Put a super on once the deeps are filling.',
+    'Supers are on. The bees move up once the deeps are 90% full of stores.',
     'A super is nearly full. Pull it, and it goes to the Storehouse to wait for the Honey House.',
     'Pulled supers wait in the Storehouse. The beekeeper uncaps, extracts and bottles them on their own.',
     'Jars sell at the roadside stand by themselves. Extra honey can go to the co-op in Town.'];
@@ -548,3 +680,6 @@ function keeperGuide(){
     if(k.guide===3&&k.goods.pint+k.goods.quart>0)k.guide=4;
     if(k.guide===4&&k.jarsSold>0)k.guide=5;
 }
+
+// the very first state was made before this file loaded: give it its Rowan
+if(G&&!G.kp)G.kp=newKeeper(Object.keys(G.tiles).find(k=>G.tiles[k].wreck));

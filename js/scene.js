@@ -238,6 +238,7 @@ class GameScene extends Phaser.Scene{
             const fill=d.fill[s];
             g.fillStyle(fill,1);g.lineStyle(1.5,lighten(fill,28),1);this.hex(g,x,y,SZ);g.fillPath();g.strokePath();
             if(t.type==='WATER'){g.fillStyle(0x3a78c8,.9);g.fillEllipse(x,y,22,12);g.fillStyle(0x6aa0e0,.6);g.fillEllipse(x-3,y-2,10,4);}
+            else if(t.type==='STRUCTURE'&&t.wreck&&!isHH(k)){g.fillStyle(0x8a9098,1);g.fillEllipse(x,y+2,24,9);g.fillStyle(0x5a6068,1);g.fillTriangle(x+4,y-1,x+13,y-1,x+11,y-11);g.fillStyle(0x2a2e34,1);g.fillRect(x-7,y,3,3);g.fillRect(x-1,y,3,3);}
             else if(t.type==='STRUCTURE'){g.fillStyle(0x6a6858,1);g.fillRect(x-8,y-5,16,11);g.fillStyle(0x4a483e,1);g.fillTriangle(x-10,y-5,x+10,y-5,x,y-13);}
             else if(t.type==='DEAD_ZONE'){
                 const pr=G.restore[k]||0;

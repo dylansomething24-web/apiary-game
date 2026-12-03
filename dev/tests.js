@@ -17,7 +17,7 @@ function fullHive(h){
     const keys=[];for(let R=1;R<=MAX_COMB_R;R++)ringCells(R).forEach(([q,r])=>keys.push(hkey(q,r)));
     h.comb={'0,0':{t:'q',a:-1}};
     keys.forEach((k,i)=>h.comb[k]=kdist(k)<=4?{t:'b',a:i%3?(i%20):-1}:{t:'s',a:-1});
-    h.bees=300;h.honey=300;h.nectar=0;h.nurses=40;h.processors=20;h.builders=4;h.guards=10;h.swarm=0;h.qless=0;
+    h.deeps=MAX_DEEPS;h.bees=300;h.honey=300*LBS;h.nectar=0;h.nurses=40;h.processors=20;h.builders=4;h.guards=10;h.swarm=0;h.qless=0;
     return h;
 }
 function unlockSplits(){G.up.split=true;G.boxes=Math.max(G.boxes,3);G.shedFound=true;}
@@ -92,24 +92,18 @@ T('hive','a split needs a box, a Full hive and room',()=>{__fresh();goTo(60);unl
 // playtest 1 (2026-11-27): three splits all starved in bad weather
 T('hive','a spring split survives two weeks of rain (playtest 1)',()=>{
     let alive=0;const N=8;
-    for(let i=0;i<N;i++){__fresh();goTo(60);fullHive();unlockSplits();ok(doSplit(siteFor()));
+    for(let i=0;i<N;i++){__fresh();goTo(60);fullHive();unlockSplits();ok(doSplit(siteFor()));const sid=G.hives[1].id;
         for(let d=0;d<14;d++)G.wx[G.day+d-1]='rain';
-        days(60,{buy:false});if(G.hives.length===2)alive++;}
+        days(60,{buy:false});if(allHives().some(h=>h.id===sid))alive++;}   // the split itself is alive (it may have been split again)
     ok(alive>=N-1,`${alive} of ${N} splits lived`);});
 
 // ── SAVES ────────────────────────────────────────────────────────────────────
 T('hive','a save loads back the same game',()=>{__fresh();days(80,true);const p=__roundTrip();ok(!p.length,p.map(x=>x.msg).join('; '));clean();});
 T('hive','a game keeps running after a save and load',()=>{__fresh();days(60,true);__roundTrip();ok(days(60,true),'died after load');clean();});
 
-// ── MAPS (separate-maps build, B24; rewritten for one big map, B25) ─────────
+// ── MAPS (separate-maps code, B24). Greenwood no longer opens (Version 2 is one big map); these still
+// check the moving and limit code, which the one big map keeps. Rewritten in build step 4.
 function openGreen(){openOutyard('green');return mapIdx('green');}
-// playtest 2026-11-27: Greenwood never showed up on a 5-year save loaded mid-summer
-T('maps','Greenwood opens on any summer or fall day once home has filled',()=>{__fresh();G.year=5;G._homeFull=G.year-1;goTo(80);tick();ok(mapIdx('green')>=0,'not open mid-summer');});
-T('maps','Greenwood waits until the year after home first fills',()=>{__fresh();G._homeFull=G.year;goTo(80);tick();ok(mapIdx('green')<0,'opened the same year');});
-T('maps','an old v8 save moves in as the home map',()=>{__fresh();days(20,true);
-    const o={};Object.keys(G).forEach(k=>{if(!TRANSIENT.includes(k)&&k!=='maps'&&k!=='mi'&&k!=='travel')o[k]=G[k];});
-    MFIELDS.forEach(k=>o[k]=G[k]);delete localStorage._store[SK];localStorage.setItem(SK_OLD,JSON.stringify(o));
-    ok(load(),'v8 save would not load');eq(G.maps.length,1,'maps');eq(G.maps[0].hives.length,1,'home hive');clean();});
 T('maps','a hive sent out travels 3 days and lands on its hex',()=>{__fresh();goTo(60);fullHive();unlockSplits();ok(doSplit(siteFor()));const to=openGreen();
     const h=G.hives[0];G.placing={mode:'send',hid:h.id,from:0,to};G.mi=to;const k=Object.keys(G.tiles).find(x=>!placeError(x));ok(doPlace(k),'place failed');G.mi=0;
     eq(G.travel.length,1,'not on the road');clean();days(TRAVEL_DAYS);eq(G.travel.length,0,'still on the road');
@@ -128,3 +122,48 @@ T('maps','paying for room raises the limit',()=>{__fresh();G.kp=newKeeper('0,0')
     G.capN=homeCap();const n=G.capN;const r=Math.random;Object.values(G.tiles).forEach(t=>{if(TD[t.type].forage)t.stage=3;});
     for(let i=0;i<40&&healedHexes()<c.hex;i++){const k=Object.keys(G.fog)[0];if(!k)break;G.tiles[k]={q:G.fog[k].q,r:G.fog[k].r,type:'CLOVER',stage:3};delete G.fog[k];}
     ok(capNext().open,'not open after healing');capPayIn(c.price/2);eq(G.capN,n,'raised after half');capPayIn(c.price);eq(G.capN,n+1,'not raised');});
+
+// ── VERSION 2, STEP 1 (B27-B29): Rowan on day one, deep boxes, the wreck, the radio, rough comb, feeding ──
+T('v2','day one: Rowan, the wreck, one deep, two empty deeps, three frameless supers, 100 cr',()=>{__fresh();
+    ok(G.kp,'no Rowan');eq(G.kp.money,START_MONEY,'money');ok(Object.values(G.tiles).some(t=>t.wreck),'no wreck');
+    eq(G.hives[0].deeps,1,'deeps');eq(G.boxes,2,'empty deeps');eq(G.kp.st.u,3,'supers');eq(G.kp.st.fr,0,'frames');
+    ok(!G.kp.radio,'radio works already');ok(!G.kp.hh,'Honey House already');clean();});
+T('v2','a hive never draws more comb than its deeps hold',()=>{__fresh();goTo(60);G.honey=60;G.builders=10;G.bees=200;
+    for(let i=0;i<120;i++)hiveDay();ok(Object.keys(G.comb).length<=combMax(),`${Object.keys(G.comb).length} cells in ${combMax()}`);
+    eq(nextFrontier(),null,'still building past the box');});
+T('v2','adding a deep box makes room and uses an empty box',()=>{__fresh();goTo(60);const b=G.boxes,m=combMax();
+    ok(addDeep(),'could not add');eq(G.deeps,2,'deeps');eq(G.boxes,b-1,'boxes');eq(combMax(),m+DEEP_CELLS,'room');
+    G.deeps=MAX_DEEPS;ok(!addDeep(),'went past the most deeps');goTo(seasonStart('Winter')+1);G.deeps=1;ok(!addDeep(),'added in winter');});
+T('v2','salvage takes Rowan two days and the wreck runs out',()=>{__fresh();const k=G.kp;
+    ok(addJob('salvage'),'no job');days(1);eq(k.st.boards,0,'boards after 1 day');days(1);eq(k.st.boards,SALVAGE_BOARDS,'boards after 2 days');eq(k.st.parts,1,'part');
+    for(let i=0;i<20;i++){addJob('salvage');days(2);}eq(k.wreck.boards,0,'wreck boards left');eq(k.st.boards,WRECK.boards,'all boards');ok(jobError('salvage'),'salvage still offered');clean();});
+T('v2','one job at a time, and a dropped job gives its boards back',()=>{__fresh();const k=G.kp;k.st.boards=30;k.st.parts=3;
+    ok(addJob('deep'),'deep');ok(addJob('super'),'super');eq(k.st.boards,20,'set aside');eq(k.jq.length,1,'queued');
+    dropJob(0);eq(k.st.boards,24,'refund');days(1);eq(G.boxes,3,'deep built');eq(k.st.u,3,'super built too');});
+T('v2','the radio takes boards and parts, and nothing sells or ships without it',()=>{__fresh();const k=G.kp;k.comb=10;
+    ok(!sellComb(),'sold without a radio');ok(!order('sugar',1),'ordered without a radio');
+    k.st.boards=10;k.st.parts=2;ok(addJob('radio'),'radio job');eq(k.st.boards,0,'boards used');days(RJOB.radio.days);ok(k.radio,'radio not fixed');
+    ok(sellComb(),'could not sell');near(k.money,START_MONEY+10*COMB_PRICE,1e-6,'money');eq(k.comb,0,'comb left');});
+T('v2','a drop pod lands in 3 days with what was ordered',()=>{__fresh();const k=G.kp;k.radio=true;k.money=500;
+    ok(order('sugar',1),'sugar');ok(order('deep',1),'deep');near(k.money,500-ORDER.sugar.price-ORDER.deep.price,1e-6,'paid');
+    days(POD_DAYS-1);eq(k.sugar,0,'early');days(1);eq(k.sugar,GAL_PER_BUCKET,'sugar');eq(G.boxes,3,'deep');});
+T('v2','rough comb: cutting a super loses the comb and the bees draw it again',()=>{__fresh();goTo(60);const k=G.kp;
+    G.sup.push(Object.assign(boxOf('d'),{honey:20,fr:false}));ok(cutComb(0),'cut');eq(G.sup[0].d,0,'comb kept');eq(G.sup[0].honey,0,'honey left');near(k.comb,20,1e-9,'rough comb');});
+T('v2','a frameless super full of honey can\'t be pulled for extraction',()=>{__fresh();goTo(60);
+    G.sup.push(Object.assign(boxOf('d'),{honey:20,fr:false}));ok(!pullSuper(0),'pulled a frameless super');eq(G.sup.length,1,'super gone');});
+T('v2','no harvest until 3 hives and the Honey House',()=>{__fresh();const k=G.kp;k.radio=true;k.money=5000;
+    ok(!harvestOpen(),'open on day one');ok(buyHouse(),'could not buy');ok(!harvestOpen(),'open with 1 hive');
+    k.st.full.push(Object.assign(boxOf('d'),{honey:20,fr:true}));feedIn();eq(k.st.full.length,1,'a box went in with 1 hive');
+    goTo(60);fullHive();unlockSplits();ok(doSplit(siteFor()),'split 1');G.ci=0;fullHive();ok(doSplit(siteFor()),'split 2');ok(harvestOpen(),'not open with 3 hives');});
+T('v2','feeding: none in winter, and syrup goes into the stores over a few days',()=>{__fresh();const k=G.kp;k.sugar=5;
+    goTo(seasonStart('Winter')+2);ok(!feedHive(1),'fed in winter');goTo(seasonStart('Fall')+2);
+    k.sugar=0;ok(!feedHive(1),'fed with no sugar');k.sugar=5;G.deeps=2;fullHive();G.honey=5;const h0=G.honey;ok(feedHive(2),'not fed');eq(k.sugar,3,'sugar used');
+    feedDay();near(G.honey,h0+FEED_RATE,1e-9,'one day');for(let i=0;i<10;i++)feedDay();near(G.honey,h0+2*FEED_LB,1e-9,'all of it');eq(G.feed,0,'feeder');});
+T('v2','a hive short for winter is warned in fall',()=>{__fresh();goTo(seasonStart('Fall')+3);G.honey=1;G._warn={};hiveDay();ok(G._warn.winter,'no warning');});
+T('v2','the last hive dies: Halloran drops a package of bees if Rowan can pay',()=>{__fresh();const k=G.kp;k.radio=true;k.money=PKG_PRICE+10;goTo(60);
+    G.bees=0;for(let i=0;i<4;i++)tick();ok(G._pkg>0||hiveCount()>0,"no package ordered");near(k.money,10,1e-6,"not paid");for(let i=0;i<POD_DAYS+1;i++)tick();eq(hiveCount(),1,"no package arrived");clean();});
+T('v2','the last hive dies with no money: the game ends',()=>{__fresh();goTo(60);G.bees=0;for(let i=0;i<5;i++)tick();eq(hiveCount(),0,'a hive came back');ok(!(G._pkg>0),'a package with no money');});
+T('v2','a player who feeds when warned gets a weak hive through winter',()=>{__fresh();const k=G.kp;k.radio=true;k.money=1000;
+    goTo(seasonStart('Fall')+5);G.deeps=2;fullHive();G.deeps=2;G.bees=150;G.honey=5;G.fa={};
+    let ok2=true;for(let d=0;d<YEAR-seasonStart('Fall')+30;d++){__autoDay();tick();if(!hiveCount()){ok2=false;break;}}
+    ok(ok2,'the hive died');eq(G._starved||0,0,'starved');});
