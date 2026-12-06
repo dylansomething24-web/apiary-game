@@ -68,6 +68,7 @@ function hud(e,fromTick){
     const net=$('h-net');net.textContent=sgn(e.net)+'/day';net.className='hv '+(e.net>=0?'good':'bad');
     $('h-date').textContent=`${G.season} · Day ${dayInSeason(G.day)} · Year ${G.year}`;
     $('h-date').style.color=SCOL[G.season];
+    $('h-stage').textContent=`Level ${lvl()} ›`;
     $('h-wx').innerHTML=[0,1,2,3].map(i=>{const d=G.day+i;const ic=d>YEAR?'·':WX[wxOn(d)].icon;return i?ic:`<b>${ic}</b>`;}).join('');
     const bn=bloomNow(G.day);
     $('h-bloom').innerHTML=G.season==='Winter'?`Winter rest · spring in ${YEAR-G.day+1} days`
@@ -136,7 +137,7 @@ const ACT={
         toast(`${sent} bees sent to ${used} field${used>1?'s':''}${n?` (${n} still idle — the fields are full)`:''}`,'green');
     },
     pa(d){
-        if(!owns('poll')){toast('Buy Pollinators in Upgrades first. They open after your first winter.','warn');return;}
+        if(!owns('poll')){toast('Buy Pollinators in Upgrades first. They open at level 3.','warn');return;}
         if(G.season==='Winter'){toast('Pollinators rest in winter. They head back out in spring.','info');return;}
         const delta=+d.d;if(delta>0)paAdd(d.k,delta);else paRemove(d.k,-delta);
     },
@@ -284,7 +285,7 @@ function landCards(){
     const reach=k=>paHives(k).length>0,near=k=>{const t=G.tiles[k];return Math.min(...G.hives.map(hv=>hdist(t.q,t.r,hv.q,hv.r)));};
     const count=k=>paTotal(k)+(winter?G.hives.reduce((a,hv)=>a+((hv._paW||{})[k]||0),0):0);
     h+=`<section class="card"><h3>Pollinators <span class="sub">${dz.reduce((a,k)=>a+count(k),0)} restoring</span></h3>`;
-    if(!owns('poll'))h+=`<p class="hint">${upOpen(upById('poll'))?'Pollinators are open in Upgrades. Buy them to bring dead zones back to life.':'Pollinators open in Upgrades after your first winter. They bring dead zones back to life.'}</p>`;
+    if(!owns('poll'))h+=`<p class="hint">${upOpen(upById('poll'))?'Pollinators are open in Upgrades. Buy them to bring dead zones back to life.':'Pollinators open in Upgrades at level 3. They bring dead zones back to life.'}</p>`;
     else if(!dz.length)h+=`<p class="hint">No dead zones on your land.</p>`;
     else{
         dz.sort((a,b)=>reach(b)-reach(a)||count(b)-count(a)||(G.restore[b]||0)-(G.restore[a]||0)||near(a)-near(b));
@@ -379,7 +380,7 @@ function renderColonyAuto(e){
         });});
         h+=`</section>`+roadCard();
         h+=`<section class="card"><h3>${G._colonyName||'Your Colony'}</h3>
-          ${btn('See records','progress','','wide')}</section>`;
+          ${btn('See progress','progress','','wide')}</section>`;
     }
     if(tab==='land'){
         h+=autoFields(e);
@@ -463,7 +464,7 @@ function renderColony(e){
     <div class="brood-mix"><span>Eggs ${bs.eggs}</span><span>Larvae ${bs.larvae}</span><span>Capped ${bs.capped}</span>${bs.dead?`<span class="bad">Dead ${bs.dead}</span>`:''}</div>
     ${owns('qmodes')?`<div class="seg">${qb('conserve','Conserve')}${qb('normal','Normal')}${qb('overdrive','Overdrive')}</div>
       <p class="hint">The Auto queen opens in Upgrades with your second hive. Until then, paint brood cells in the Hive tab to choose where she lays.</p>`
-      :`<p class="hint">${upOpen(upById('qmodes'))?'Laying modes are open in Upgrades.':'Laying modes open in Upgrades after your first winter.'} Tell her where to lay by painting brood cells in the Hive tab.</p>`}
+      :`<p class="hint">${upOpen(upById('qmodes'))?'Laying modes are open in Upgrades.':'Laying modes open in Upgrades at level 3.'} Tell her where to lay by painting brood cells in the Hive tab.</p>`}
     </section>`;
     G.hives.forEach((hv,i)=>{h+=swarmCard(hv,i);});
     }
@@ -500,7 +501,7 @@ function renderColony(e){
 
     if(tab==='queen'){
     h+=`<section class="card"><h3>${G._colonyName||'Your Colony'}</h3>
-    ${btn('See records','progress','','wide')}
+    ${btn('See progress','progress','','wide')}
     </section>`;
     h+=`<section class="card"><h3>Hives${G.maps.length>1?` at ${mapDef().name}`:''} <span class="sub">${G.hives.length} of ${homeCap()}</span></h3>${capLine()}
     ${G.hives.map((hv,i)=>hiveCard(hv,i)).join('')}
@@ -515,9 +516,10 @@ function renderColony(e){
 // ── RECORDS SCREEN ────────────────────────────────────────────────────────────
 function renderProgress(){
     let h=G._colonyName?`<section class="card"><h3 class="pl-name">${G._colonyName}</h3><p class="hint">Year ${G.year}, ${G.season}</p></section>`:'';
+    h+=levelCards();
     const run=UPG.filter(u=>owns(u.id));
     h+=`<section class="card"><h3>Upgrades bought <span class="sub">${run.length} / ${UPG.length}</span></h3>
-      ${run.length?run.map(u=>`<div class="kv"><span>${u.name}</span><b class="good">on</b></div>`).join(''):'<p class="hint">None yet. The first ones open after your first winter.</p>'}
+      ${run.length?run.map(u=>`<div class="kv"><span>${u.name}</span><b class="good">on</b></div>`).join(''):'<p class="hint">None yet. The first ones open at level 3.</p>'}
       ${btn('Open Upgrades','progshop','','wide')}
     </section>`;
     const p=restorationPct(),r=landRank();
@@ -544,6 +546,23 @@ function renderProgress(){
       <p class="hint">Starts a fresh map with nothing bought. This colony ends, and the lifetime record stays.</p>
     </section>`;
     $('pbody').innerHTML=h;
+}
+
+// the level, the XP bar, every lifetime total, and the ladder (B27 sections 7, 8 and 20)
+function levelCards(){
+    const n=lvl(),bank=G.xpBank||0,now=xpTotal(),lo=lvXP(n),hi=lvXP(n+1),d=nextTally();
+    let h=`<section class="card"><h3>Level ${n} <span class="sub">${money(bank)} XP</span></h3>
+      <div class="kv"><span>To level ${n+1}</span><b>${money(Math.max(0,hi-bank))} XP</b></div>${bar(clamp((bank-lo)/(hi-lo)*100,0,100),'greenbar')}
+      <div class="kv"><span>Next tally</span><b>${d?`in ${d} day${d===1?'':'s'}`:'tonight'}</b></div>
+      ${now>bank?`<div class="kv"><span>Waiting to be counted</span><b class="good">+${money(now-bank)} XP</b></div>`:''}
+      <p class="hint">Everything you've ever done counts, every 10 days. A bad winter never takes it away. A hex earns each healing stage once.</p></section>`;
+    h+=`<section class="card"><h3>Lifetime totals</h3>${XP_LIVE.map(k=>{const v=(G.xp||{})[k]||0,[l,u]=XP_LABEL[k];
+        return`<div class="kv"><span>${l}</span><b>${money(Math.floor(v))}${u?' '+u:''} · ${money(xpBy(k))} XP</b></div>`;}).join('')}
+      <p class="hint">XP: ${XP_RATE.honey} per lb of honey, 1 per ${Math.round(1/XP_RATE.bees)} bees raised, 1 per ${Math.round(1/XP_RATE.comb)} cells of comb, ${XP_RATE.heal} per healing stage, ${XP_RATE.terr} per territory. Pest jobs, pollination and ground won back count once they arrive.</p></section>`;
+    h+=`<section class="card"><h3>What arrives by level</h3>${LADDER.map(x=>{const got=n>=x.lv;
+        return`<div class="kv"><span>${got?'✓ ':''}Level ${x.lv}: ${x.txt}</span><b class="${got?'good':''}">${got?'here':x.on?'':'coming'}</b></div>`;}).join('')}
+      <p class="hint">"Coming" parts are in a later build. They arrive at their level once they're in.</p></section>`;
+    return h;
 }
 
 function renderHivebar(){
@@ -623,7 +642,7 @@ function renderPanel(e){
         }else if(t.type==='DEAD_ZONE'){
             const p=G.restore[k]||0,n=paTotal(k);
             body=`<p class="desc">${d.desc}</p>${bar(p,'greenbar')}<p class="note">${~~p}% restored</p>`+
-              (!owns('poll')?`<p class="note warn">${upOpen(upById('poll'))?'Buy Pollinators in Upgrades to heal it.':'Pollinators open in Upgrades after your first winter.'}</p>`:
+              (!owns('poll')?`<p class="note warn">${upOpen(upById('poll'))?'Buy Pollinators in Upgrades to heal it.':'Pollinators open in Upgrades at level 3.'}</p>`:
                !paHives(k).length?`<p class="note warn">Out of reach of every hive. Reach grows with hive size.</p>`:
                G.season==='Winter'?`<p class="note">Pollinators rest at home in winter.</p>`:
                `<div class="row"><div class="row-top"><span class="rname">Pollinators</span><span class="rnum">${n}</span></div><div class="rdesc">From the closest hive that can reach it</div>${steps('pa',`data-k="${k}"`)}</div>`);
@@ -665,7 +684,7 @@ function yardName(){return G.mi===0?'Home yard':mapDef().name;}
 function capLine(){
     const c=capNext();
     return`<div class="kv"><span>${yardName()}</span><b>${G.hives.length} of ${homeCap()} hives${G.mi===0?` · ${G.boxes||0} empty deep${G.boxes===1?'':'s'}`:''}</b></div>
-      <p class="hint">${c.open?`Room for a ${ordinal(c.to)} hive here is open in Upgrades.`:`Next slot here: ${Math.min(c.healed,c.hex)} of ${c.hex} hexes healed.`}</p>`;
+      <p class="hint">${c.open?`Room for a ${ordinal(c.to)} hive here is open in Upgrades.`:!c.lv?`Room for more hives opens at level 5.`:`Next slot here: ${Math.min(c.healed,c.hex)} of ${c.hex} hexes healed.`}</p>`;
 }
 // Send out / Move / Bring home for hive hv on the active map (B24 section 4)
 function travelButtons(hv){

@@ -4,7 +4,7 @@
 // the way they are in the browser. Math.random is seeded, so a failure can be replayed from its seed.
 const fs=require('fs'),path=require('path'),vm=require('vm');
 const root=path.join(__dirname,'..');
-const GAME_FILES=['engine','tick','upgrades','instinct','keeper','ui','keeperui'];
+const GAME_FILES=['engine','tick','upgrades','levels','instinct','keeper','ui','keeperui'];
 
 // mulberry32: small, fast, good enough for a game sim
 function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296;};}

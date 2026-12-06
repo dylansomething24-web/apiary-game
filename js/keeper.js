@@ -175,6 +175,7 @@ function buyHouse(){
     const k=K();
     if(k.hh)return false;
     if(!k.radio){toast('Fix the radio first. Halloran sends the parts.','warn');return false;}
+    if(lvGate(8,'The Honey House')){toast(lvGate(8,'The Honey House'),'warn');return false;}
     if(!pay('build',HH_PRICE,'the Honey House'))return false;
     k.hh=k.site;
     showStory('🏠','The Honey House','The hold smells like wax now. Better than smoke.',
@@ -224,7 +225,7 @@ function superBuild(){
     const s=G.sup.find(b=>b.d<SUP_CELLS||b.L<3);if(!s){G._sbf=0;return;}
     if(s.d<SUP_CELLS){
         G._sbf=(G._sbf||0)+crew*BUILD_RATE*f;
-        while(G._sbf>=1&&s.d<SUP_CELLS&&G.honey-CELL_COST>reserve){s.d++;G.honey-=CELL_COST;G._sbf-=1;}
+        while(G._sbf>=1&&s.d<SUP_CELLS&&G.honey-CELL_COST>reserve){s.d++;G.honey-=CELL_COST;G._sbf-=1;xpAdd('comb',1);}
     }else{
         G._sbf=(G._sbf||0)+crew*DEEP_RATE*f;
         while(G._sbf>=1&&s.L<3&&G.honey-DEEP_COST[s.L]>reserve){

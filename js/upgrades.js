@@ -1,6 +1,6 @@
 // ── UPGRADES SHOP ─────────────────────────────────────────────────────────────
-// There are no levels. Each upgrade opens when something is done in the game (a winter survived,
-// a hive founded, land healed, or another upgrade bought), and then it is bought. Bee upgrades
+// Each upgrade opens at a level (levels.js, B27 section 20), sometimes after another upgrade is bought,
+// and then it is bought. Bee upgrades
 // cost honey, paid by the hive with the most honey above its winter reserve. One purchase covers
 // every hive, including hives founded later. Design: vault note 13 Upgrades Shop Design.
 function owns(id){return!!(G.up&&G.up[id]);}
@@ -9,26 +9,27 @@ function jobAuto(j){return owns('a_'+j);}
 function anyJobAuto(){return JOBS.some(jobAuto);}
 function allJobsAuto(){return JOBS.every(jobAuto);}
 const maxReach=()=>Math.max(1,...allHives().map(h=>h.frad));
+const LV=n=>['Level',lvl(),n];
 const bought=id=>[UPG.find(u=>u.id===id).name+' bought',owns(id)?1:0,1,true];
 const UPG=[
     {id:'poll',name:'Pollinators',cost:3,
      desc:'Send bees to bring dead zones back to life.',
-     need:()=>[['Winters survived',G._wintersS,1]]},
+     need:()=>[LV(3)]},
     {id:'qmodes',name:'Queen laying modes',cost:3,
      desc:'Choose how hard the queen lays: conserve, normal or overdrive.',
-     need:()=>[['Winters survived',G._wintersS,1]]},
+     need:()=>[LV(3)]},
     {id:'poll2',name:'Strong pollinators',cost:6,
      desc:'Pollinators restore dead zones 20% faster.',
-     need:()=>[bought('poll'),['Dead-zone hexes healed',G._tilesRestored,3]]},
+     need:()=>[bought('poll'),LV(4)]},
     {id:'split',name:'Splitting',cost:6,
      desc:'Split a crowded hive to found a new one, instead of losing bees to a swarm.',
-     need:()=>[['Most bees at once',G._peakB,100],['Dead-zone hexes healed',G._tilesRestored,1]]},
+     need:()=>[LV(5)]},
     {id:'a_queen',name:'Auto queen',cost:15,auto:true,
      desc:'Every queen follows the seasons: hard in spring, steady in summer, light in fall, resting in winter. She keeps only the brood room she can fill, and the rest becomes storage.',
-     need:()=>[bought('qmodes'),['Hives founded',G._maxHives,2]]},
+     need:()=>[bought('qmodes'),LV(10)]},
     {id:'a_nurses',name:'Auto nurses',cost:10,auto:true,
      desc:'Each hive keeps enough nurses for its larvae and the eggs about to hatch.',
-     need:()=>[['Hives founded',G._maxHives,2]]},
+     need:()=>[LV(10)]},
     {id:'a_processors',name:'Auto processors',cost:10,auto:true,
      desc:'Each hive keeps enough processors for the nectar coming in.',
      need:()=>[bought('a_nurses')]},
@@ -37,7 +38,7 @@ const UPG=[
      need:()=>[bought('a_processors')]},
     {id:'a_builders',name:'Auto builders',cost:12,auto:true,
      desc:'Builders draw new comb, using only honey above the winter reserve.',
-     need:()=>[['Hives founded',G._maxHives,3]]},
+     need:()=>[LV(10)]},
     {id:'a_deep',name:'Auto deepening',cost:12,auto:true,
      desc:'Once the comb is full size, builders deepen the storage cells on their own.',
      need:()=>[bought('a_builders')]},
@@ -46,7 +47,7 @@ const UPG=[
      need:()=>[bought('a_builders')]},
     {id:'swatch',name:'Swarm watch',cost:10,
      desc:`Every hive raises a swarm cell on its own when swarm pressure reaches 90%. Each cell costs that hive ${SWARM_CELL} lb of honey.`,
-     need:()=>[['Hives founded',G._maxHives,2]]},
+     need:()=>[LV(11)]},
 ];
 const upById=id=>UPG.find(u=>u.id===id);
 function upOpen(u){return!!(G._open&&G._open[u.id]);}
@@ -129,7 +130,8 @@ function capCard(){
       <div class="kv"><span>${yardName()}</span><b>${G.hives.length} of ${homeCap()} hives</b></div>
       <div class="row"><div class="row-top"><span class="rname">Room for a ${ordinal(c.to)} hive</span><span class="rnum">${money(c.price)} cr</span></div>
       <div class="kv"><span>Hexes healed</span><b class="${c.open?'good':''}">${Math.min(c.healed,c.hex)} / ${c.hex}</b></div>${bar(c.healed/c.hex*100,c.open?'greenbar':'')}`;
-    if(!c.open)h+=`<p class="hint">Heal ${c.hex-c.healed} more hex${c.hex-c.healed===1?'':'es'} to open it. A hex counts once its flowers are Recovering or better.</p>`;
+    if(!c.lv)h+=`<p class="hint">Buying room opens at level 5. You're level ${lvl()}.</p>`;
+    else if(!c.open)h+=`<p class="hint">Heal ${c.hex-c.healed} more hex${c.hex-c.healed===1?'':'es'} to open it. A hex counts once its flowers are Recovering or better.</p>`;
     else{
         const left=c.price-c.paid,max=Math.max(0,Math.floor(Math.min(left,k.money)));
         const v=G._capv=clamp(G._capv||Math.min(max,Math.ceil(left/4)),0,max);

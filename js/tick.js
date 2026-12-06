@@ -73,6 +73,7 @@ function tick(){
 
     withMap(0,()=>{checkShed();checkLand();});checkShop();
     if(!G._homeFull&&G.maps[0].hives.length>=CAP_START)G._homeFull=G.year;   // opens Greenwood the summer after (B24)
+    if(G.day%TALLY===0)xpTally();   // the level tally, every 10 days (B27 section 7)
     checkMS();Snd.setVol();save();
     if(window._S){window._S.refresh();if(H()._hIn>0.2&&G.view==='map')window._S.burstForage();}
     renderAll(true);
@@ -96,7 +97,7 @@ function hiveDay(){
     // Processors turn nectar into honey
     const proc=Math.min(G.nectar,e.procCap);
     G.nectar-=proc;const hIn=proc*PROC_EFF;
-    G.honey+=hIn;G._totH+=hIn;G._hIn=hIn;
+    G.honey+=hIn;G._totH+=hIn;G._hIn=hIn;if(hIn>0)xpAdd('honey',hIn);
     if(!jobAuto('processors')&&e.nectarIn>e.procCap*1.3&&G.nectar>0.75)warnOnce('proc','Nectar is piling up — assign more processors.');
 
     // Adults eat
@@ -110,7 +111,7 @@ function hiveDay(){
         if(c.a>=0){c.a++;if(c.a>=21){c.a=-1;born++;}}
         if(c.a<0&&c.p){c.t=c.p;delete c.p;}
     }
-    G.bees+=born;G._born=born;
+    G.bees+=born;G._born=born;if(born)xpAdd('bees',born);
 
     // Auto queen resizes the brood area for the season
     tuneBrood();
@@ -156,6 +157,7 @@ function hiveDay(){
             G.comb[k]={t,a:-1};G.honey-=cc;G._bf-=1;built++;
         }
         if(G._bf>2)G._bf=2;
+        if(built)xpAdd('comb',built);
     }
 
     if(G.kp)superBuild();
@@ -219,7 +221,7 @@ function hiveDay(){
         G.restore[k]=Math.min(100,(G.restore[k]||0)+n*PA_RATE*bonus);
         if(G.restore[k]>=100){
             const all=paTotal(k);
-            t.type=growType(k);t.stage=1;delete G.restore[k];G.hives.forEach(h=>delete h.pa[k]);G._tilesRestored++;
+            t.type=growType(k);t.stage=1;delete G.restore[k];G.hives.forEach(h=>delete h.pa[k]);G._tilesRestored++;xpHeal(k,0,1);
             toast(`A dead zone stirs back to life — ${all} pollinators come home`,'green');hap([40,20,40,20,40]);Snd.revive();
         }
     });
@@ -229,8 +231,8 @@ function hiveDay(){
         const t=G.tiles[k];if(!t||t.stage>=3||!TD[t.type].forage)return;
         if(Math.random()<n*HEAL_RATE){
             // bare ground greens into whatever this land leans toward (B24: made, not found)
-            if(t.type==='BARE'){t.type=growType(k);t.stage=1;toast(`Bare ground greens into ${TD[t.type].label.toLowerCase()}`,'green');}
-            else{t.stage++;toast(`${TD[t.type].label} is ${STG[t.stage].toLowerCase()} now — more nectar`,'green');}
+            if(t.type==='BARE'){t.type=growType(k);t.stage=1;xpHeal(k,0,1);toast(`Bare ground greens into ${TD[t.type].label.toLowerCase()}`,'green');}
+            else{t.stage++;xpHeal(k,t.stage-1,t.stage);toast(`${TD[t.type].label} is ${STG[t.stage].toLowerCase()} now — more nectar`,'green');}
         }
     });
 
@@ -419,6 +421,7 @@ function pullScouts(t,n,from){
 }
 function sendTrip(k,n){
     if(G.season==='Winter'){toast('Scouts stay home in winter. Send them in spring.','warn');return false;}
+    if(lvGate(2,'Scouting')){toast(lvGate(2,'Scouting'),'warn');return false;}
     if(!G.fog[k])return false;
     if(tripOf(k)){toast('Scouts are already mapping this territory','warn');return false;}
     if(!scoutable(k)){toast('Too deep. Pick a territory next to your land.','warn');return false;}
@@ -440,7 +443,7 @@ function mapTerritory(t){
     const found={};
     terrHexes(t.terr).forEach(k=>{if(!G.fog[k]){const{q,r}=kq(k);G.fog[k]={q,r,level:1};}const ty=revealTile(k,true);found[ty]=(found[ty]||0)+1;});
     openFog();
-    G._ach._terr=(G._ach._terr||0)+1;
+    G._ach._terr=(G._ach._terr||0)+1;xpAdd('terr',1);
     const f=Object.entries(found).sort((a,b)=>b[1]-a[1]).map(([ty,c])=>`${c} ${TD[ty].label.toLowerCase()}`).join(', ');
     endTrip(t,`${t.name} mapped: ${f}. The scouts head home.`);
     if(window._S&&window._S.terrOpen)window._S.terrOpen(t.terr);
@@ -546,7 +549,7 @@ function collapse(){
 // ── QUEEN ─────────────────────────────────────────────────────────────────────
 function setQueenMode(m){
     if(owns('a_queen')){toast('Your queens follow the seasons on their own now','info');return;}
-    if(!owns('qmodes')){toast('Buy Queen laying modes in Upgrades first. They open after your first winter.','warn');return;}
+    if(!owns('qmodes')){toast('Buy Queen laying modes in Upgrades first. They open at level 3.','warn');return;}
     if(m==='auto'){toast('Buy the Auto queen in Upgrades. It opens with your second hive.','warn');return;}
     G.qMode=m;
     toast({auto:'The queen follows the seasons — hard in spring, steady in summer, light in fall, resting in winter. She keeps only the brood room she needs.',conserve:'She lays with restraint — 2 eggs a day.',normal:'Her natural pace — 4 eggs a day.',overdrive:'She lays relentlessly — 7 eggs a day.'}[m],'green');
@@ -802,7 +805,7 @@ function yearAhead(){
     if(G.kp&&!G.kp.radio)out.push('The radio is still dead. Salvage the wreck and fix it, so Halloran can buy and send supplies.');
     if(G.year===3)out.push('Mites will start to show in the brood this year.');
     else if(G.year===4)out.push('Robbers will watch the hives in the summer dry spell. Guards matter now.');
-    else if(G.hives.length>=cap){const c=capNext();out.push(c.open?`The yard is full. Room for a ${ordinal(c.to)} hive is open to buy.`:`The yard is full at ${cap}. Heal ${c.hex-c.healed} more hexes to open room for a ${ordinal(c.to)}.`);}
+    else if(G.hives.length>=cap){const c=capNext();out.push(c.open?`The yard is full. Room for a ${ordinal(c.to)} hive is open to buy.`:!c.lv?`The yard is full at ${cap}. Buying room for more opens at level 5.`:`The yard is full at ${cap}. Heal ${c.hex-c.healed} more hexes to open room for a ${ordinal(c.to)}.`);}
     const wx=WX_YEARS[G.wxType];if(wx&&wx.hint)out.push(wx.hint);
     return out.slice(0,3);
 }

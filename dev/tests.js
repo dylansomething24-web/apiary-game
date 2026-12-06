@@ -54,7 +54,7 @@ T('hive','bare ground greens into the land\'s lean when foraged',()=>{__fresh();
 T('hive','pollinators bring a dead zone back',()=>{__fresh();goTo(60);
     const k=Object.keys(G.tiles).find(x=>G.tiles[x].type==='DEAD_ZONE');ok(k,'no dead zone');G.restore[k]=99.9;G.pa={[k]:2};G.bees=Math.max(G.bees,20);
     hiveDay();ok(G.tiles[k].type!=='DEAD_ZONE','still dead');eq(G.tiles[k].stage,1,'stage');ok(!G.pa[k],'pollinators still on it');clean();});
-T('hive','scouting a territory maps it whole',()=>{__fresh();goTo(10);G.bees=60;
+T('hive','scouting a territory maps it whole',()=>{__fresh();goTo(10);G.lvl=2;G.bees=60;
     const k=Object.keys(G.fog).find(x=>scoutable(x));ok(k,'nothing scoutable');const id=terrOfK(k),n=terrHexes(id).length;
     ok(sendTrip(k,6),'trip not sent');for(let i=0;i<200&&G.trips.length;i++){G.trips.forEach(t=>t.work+=50);tripsDay();}
     eq(terrHexes(id).length,0,'hexes left unmapped');ok(n>0);clean();});
@@ -77,7 +77,7 @@ T('hive','a split never leaves either hive holding more than its comb',()=>{
         const p=H();ok(doSplit(siteFor()),'split');const nh=G.hives[1];
         [p,nh].forEach(h=>withHive(h,()=>ok(G.honey+G.nectar<=capacity()+1e-6,`${h.name} holds ${G.honey.toFixed(1)} in ${capacity()} (level ${G.combLvl})`)));}});
 // harness 2026-12-01 (seed 1006): a dying hive with scouts out had more bees on jobs than bees
-T('hive','scouts come home when a hive runs short of bees',()=>{__fresh();goTo(10);G.bees=40;
+T('hive','scouts come home when a hive runs short of bees',()=>{__fresh();goTo(10);G.lvl=2;G.bees=40;
     const k=Object.keys(G.fog).find(x=>scoutable(x));ok(sendTrip(k,6),'trip');G.bees=3;rebalance();ok(occupied()<=G.bees,`${occupied()} on jobs, ${G.bees} bees`);});
 // harness 2026-12-01 (seed 1011): spring brood room left deepDone above the storage cells, so a level could finish early
 T('hive','turning storage into brood can\'t finish a deepening level early',()=>{__fresh();goTo(60);fullHive();G.qMode='normal';
@@ -118,7 +118,7 @@ T('maps','a full outyard refuses more hives',()=>{__fresh();goTo(60);fullHive();
 T('maps','no splits at an outyard',()=>{__fresh();goTo(60);const to=openGreen();G.mi=to;ok(!canSplit().ok,'split allowed at an outyard');G.mi=0;});
 T('maps','a hive moved on its own map takes 1 day',()=>{__fresh();goTo(60);const h=H();G.placing={mode:'move',hid:h.id,from:0,to:0};
     const k=Object.keys(G.tiles).find(x=>!placeError(x)&&kdist(x)>=2);ok(doPlace(k),'move failed');days(MOVE_DAYS);eq(G.hives.length,1,'not back');eq(hkey(H().q,H().r),k,'wrong spot');clean();});
-T('maps','paying for room raises the limit',()=>{__fresh();G.kp=newKeeper('0,0');G.kp.money=1e6;const c=capNext();
+T('maps','paying for room raises the limit',()=>{__fresh();G.lvl=5;G.kp=newKeeper('0,0');G.kp.money=1e6;const c=capNext();
     G.capN=homeCap();const n=G.capN;const r=Math.random;Object.values(G.tiles).forEach(t=>{if(TD[t.type].forage)t.stage=3;});
     for(let i=0;i<40&&healedHexes()<c.hex;i++){const k=Object.keys(G.fog)[0];if(!k)break;G.tiles[k]={q:G.fog[k].q,r:G.fog[k].r,type:'CLOVER',stage:3};delete G.fog[k];}
     ok(capNext().open,'not open after healing');capPayIn(c.price/2);eq(G.capN,n,'raised after half');capPayIn(c.price);eq(G.capN,n+1,'not raised');});
@@ -151,7 +151,7 @@ T('v2','rough comb: cutting a super loses the comb and the bees draw it again',(
     G.sup.push(Object.assign(boxOf('d'),{honey:20,fr:false}));ok(cutComb(0),'cut');eq(G.sup[0].d,0,'comb kept');eq(G.sup[0].honey,0,'honey left');near(k.comb,20,1e-9,'rough comb');});
 T('v2','a frameless super full of honey can\'t be pulled for extraction',()=>{__fresh();goTo(60);
     G.sup.push(Object.assign(boxOf('d'),{honey:20,fr:false}));ok(!pullSuper(0),'pulled a frameless super');eq(G.sup.length,1,'super gone');});
-T('v2','no harvest until 3 hives and the Honey House',()=>{__fresh();const k=G.kp;k.radio=true;k.money=5000;
+T('v2','no harvest until 3 hives and the Honey House',()=>{__fresh();G.lvl=8;const k=G.kp;k.radio=true;k.money=5000;
     ok(!harvestOpen(),'open on day one');ok(buyHouse(),'could not buy');ok(!harvestOpen(),'open with 1 hive');
     k.st.full.push(Object.assign(boxOf('d'),{honey:20,fr:true}));feedIn();eq(k.st.full.length,1,'a box went in with 1 hive');
     goTo(60);fullHive();unlockSplits();ok(doSplit(siteFor()),'split 1');G.ci=0;fullHive();ok(doSplit(siteFor()),'split 2');ok(harvestOpen(),'not open with 3 hives');});
@@ -167,3 +167,36 @@ T('v2','a player who feeds when warned gets a weak hive through winter',()=>{__f
     goTo(seasonStart('Fall')+5);G.deeps=2;fullHive();G.deeps=2;G.bees=150;G.honey=5;G.fa={};
     let ok2=true;for(let d=0;d<YEAR-seasonStart('Fall')+30;d++){__autoDay();tick();if(!hiveCount()){ok2=false;break;}}
     ok(ok2,'the hive died');eq(G._starved||0,0,'starved');});
+
+// ── LEVELS AND XP (Version 2 step 2: B27 sections 7, 8 and 20)
+T('levels','a new game is level 1, and XP counts honey, bees and comb',()=>{__fresh();eq(lvl(),1,'level');eq(xpTotal(),0,'xp on day one');
+    ok(days(30,true),'died');ok(G.xp.honey>0,'honey not counted');ok(G.xp.bees>0,'bees not counted');eq(G.xpBank,xpTotal()-(xpTotal()-G.xpBank),'bank');clean();});
+T('levels','the tally comes every 10 days, and only then',()=>{__fresh();goTo(1);G.xp=newXP();G.xp.honey=1000;
+    tick();eq(lvl(),1,'levelled before a tally');for(let i=0;i<8;i++)tick();eq(G.day,10,'day');ok(lvl()>1,'no level at the tally');eq(G.xpBank,xpTotal(),'bank');});
+T('levels','a hex earns each healing stage once, ever',()=>{__fresh();G.xp=newXP();
+    xpHeal('5,5',0,1);xpHeal('5,5',1,2);eq(G.xp.heal,2,'first time');xpHeal('5,5',1,2);eq(G.xp.heal,2,'healed again after a loss');
+    xpHeal('5,5',2,3);eq(G.xp.heal,3,'new stage');xpHeal('1,0',2,3);eq(G.xp.heal,4,'a ring-1 tile earns only the stage it grew into');});
+T('levels','the level sheet climbs, and past it each level costs 20% more',()=>{
+    for(let n=2;n<40;n++)ok(lvXP(n)>lvXP(n-1),'not climbing at '+n);eq(levelFor(49),1,'49');eq(levelFor(50),2,'50');eq(levelFor(20000),17,'17');
+    eq(lvXP(18)-lvXP(17),Math.round((lvXP(17)-lvXP(16))*1.2),'20%');});
+T('levels','scouting opens at level 2',()=>{__fresh();goTo(10);G.bees=60;const k=Object.keys(G.fog).find(x=>scoutable(x));
+    ok(!sendTrip(k,6),'scouted at level 1');G.lvl=2;ok(sendTrip(k,6),'not at level 2');});
+T('levels','the shop opens by level',()=>{__fresh();G.lvl=2;checkShop(true);ok(!upOpen(upById('poll')),'pollinators at 2');
+    G.lvl=3;checkShop(true);ok(upOpen(upById('poll'))&&upOpen(upById('qmodes')),'not at 3');ok(!upOpen(upById('split')),'splits at 3');
+    G.lvl=5;checkShop(true);ok(upOpen(upById('split')),'splits not at 5');ok(!upOpen(upById('a_nurses')),'auto at 5');
+    G.lvl=10;checkShop(true);ok(upOpen(upById('a_nurses')),'auto not at 10');ok(!upOpen(upById('swatch')),'swarm watch at 10');G.lvl=11;checkShop(true);ok(upOpen(upById('swatch')),'swarm watch not at 11');});
+T('levels','buying hive room opens at level 5, the Honey House at level 8',()=>{__fresh();const k=G.kp;k.radio=true;k.money=1e5;
+    Object.values(G.tiles).forEach(t=>{if(TD[t.type].forage)t.stage=3;});
+    for(let i=0;i<40&&healedHexes()<capNext().hex;i++){const f=Object.keys(G.fog)[0];if(!f)break;G.tiles[f]={q:G.fog[f].q,r:G.fog[f].r,type:'CLOVER',stage:3};delete G.fog[f];}
+    G.lvl=4;ok(!capNext().open,'room at 4');G.lvl=5;ok(capNext().open,'no room at 5');
+    G.lvl=7;ok(!buyHouse(),'house at 7');ok(!k.hh,'house');G.lvl=8;ok(buyHouse(),'no house at 8');});
+T('levels','nothing that keeps a hive alive is locked at level 1',()=>{__fresh();const k=G.kp;eq(lvl(),1,'level');goTo(60);
+    k.st.boards=40;k.st.parts=4;ok(addJob('salvage'),'salvage');ok(addJob('radio'),'radio');
+    G.comb=Object.assign({},fullHive().comb);G.deeps=1;G.boxes=1;ok(!deepError(),'deep box: '+deepError());
+    k.sugar=2;ok(feedHive(1),'feeding');G.sup.push(Object.assign(boxOf('d'),{honey:20,fr:false}));ok(cutComb(G.sup.length-1),'rough comb');});
+T('levels','an old save carries over, with XP worked out from what it tracked',()=>{__fresh();goTo(60);
+    G._totH=200;G._ach._terr=2;const k0=Object.keys(G.tiles).find(k=>{const t=G.tiles[k];return hdist(t.q,t.r,0,0)>=2&&t.type==='BARE';});
+    G.tiles[k0].type='CLOVER';G.tiles[k0].stage=2;
+    window.__realSave();const raw=JSON.parse(localStorage.getItem(SK));delete raw.xp;delete raw.lvl;delete raw.xpBank;localStorage.setItem(SK,JSON.stringify(raw));
+    ok(load(),'load');eq(G.xp.honey,200,'honey');eq(G.xp.terr,2,'territories');ok(G.xp.heal>=2,'healing');ok(G.xp.bees>0,'bees estimated');
+    ok(lvl()>1,'still level 1 with '+xpTotal()+' XP');eq(G.xpBank,xpTotal(),'bank');eq(G.xp.hx['home:'+k0],2,'tile record');});

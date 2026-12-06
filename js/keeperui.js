@@ -138,8 +138,8 @@ function renderRowan(){
     // the Honey House
     if(!k.hh)h+=`<section class="card"><h3>The Honey House <span class="sub">${cr(HH_PRICE)}</span></h3>
       <p class="desc">Fix up the <i>Seedling</i>'s hold with parts from Halloran. With it, and ${HARVEST_HIVES} hives, the real harvest opens: supers are extracted and keep their comb.</p>
-      ${btn(`Fix it up (${cr(HH_PRICE)})`,'buyhouse',k.radio&&k.money>=HH_PRICE?'':'disabled','wide')}
-      ${k.radio?'':'<p class="hint">Needs the radio first.</p>'}</section>`;
+      ${btn(`Fix it up (${cr(HH_PRICE)})`,'buyhouse',k.radio&&k.money>=HH_PRICE&&lvl()>=8?'':'disabled','wide')}
+      ${!k.radio?'<p class="hint">Needs the radio first.</p>':lvl()<8?`<p class="hint">Opens at level 8. You're level ${lvl()}.</p>`:''}</section>`;
     else if(!harvestOpen())h+=`<section class="card"><h3>The Honey House</h3><p class="note warn">Harvest opens with ${HARVEST_HIVES} hives. You have ${hiveCount()}.</p></section>`;
     return h;
 }

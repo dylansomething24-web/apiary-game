@@ -67,5 +67,8 @@ window.__autoDay=function(opts){
         if(k.money>2000&&k.ws.length<1&&!k.debt){hire();const w=k.ws[k.ws.length-1];if(w)w.at=Object.keys(k.fl.c).find(n=>k.fl.c[n].k==='ext');}
     });
     // raise the yard limit when it's open, keeping a cushion for sugar and boxes
-    withMap(0,()=>{const c=capNext();if(c.open&&k.money>400)capPayIn(Math.min(k.money-300,c.price-c.paid));});
+    withMap(0,()=>{const c=capNext();
+        // saving for the Honey House once it can be bought: room is only bought if it's needed for the 3 hives the harvest needs
+        const saving=!k.hh&&lvl()>=8&&hiveCount()>=2&&!(hiveCount()>=homeCap()&&hiveCount()<HARVEST_HIVES);
+        if(c.open&&!saving&&k.money>400)capPayIn(Math.min(k.money-300,c.price-c.paid));});
 };

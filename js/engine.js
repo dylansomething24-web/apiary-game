@@ -259,6 +259,7 @@ function newState(){
         hmode:'inspect',
         season:'Spring',day:1,year:1,speed:1,
         _nt:30,_totH:0,_peakB:15,_ach:{},
+        xp:null,lvl:1,xpBank:0,   // levels and XP (levels.js, B27 section 7); xp is made on first use
         _wintersS:0,_tilesRestored:0,_colonyName:'',_maxHives:1,_landPrev:0,
         up:{},_open:{},
         kp:null,_kDue:false,_pkg:0,
@@ -300,6 +301,7 @@ function load(){
         G._hid=Math.max(G._hid||1,...allHives().map(h=>h.id),...G.travel.map(t=>t.h.id));
         G.view='map';G.sel=null;G._dt=0;G.cams={};G.placing=false;
         G.maps.forEach((m,i)=>withMap(i,openFog));
+        if(!o.xp)xpBackfill();   // a save from before levels: XP worked out from what it tracked (Dylan 12-06)
         return true;
     }catch(e){console.error(e);return false;}
 }
@@ -464,7 +466,7 @@ function healedHexes(){let n=0;for(const t of Object.values(G.tiles))if(TD[t.typ
 // the hive limit of the map you're on (home or an outyard)
 function homeCap(){return G.capN||mapDef().cap0;}
 // the next raise of this map's limit: how many hexes open it, the price, what's paid in
-function capNext(){const s=capStep(homeCap(),curMap().id);const hx=healedHexes();return{to:homeCap()+1,hex:s.hex,price:s.price,paid:G.capPaid||0,healed:hx,open:hx>=s.hex};}
+function capNext(){const s=capStep(homeCap(),curMap().id);const hx=healedHexes();return{to:homeCap()+1,hex:s.hex,price:s.price,paid:G.capPaid||0,healed:hx,lv:lvl()>=5,open:hx>=s.hex&&lvl()>=5};}   // room to buy opens at level 5 (B27 section 20)
 function capPayIn(v){
     const c=capNext();if(!c.open||!G.kp)return false;
     v=Math.min(v,c.price-c.paid,G.kp.money);if(v<=0)return false;
