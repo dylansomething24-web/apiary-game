@@ -1,4 +1,4 @@
-// ── SUPERS VIEW (replaces the Hive view once the beekeeper is here) ───────────
+// ── THE HIVE SCREEN: supers on top, deep boxes below, drawn the same way (Dylan 12-12) ──
 let _supPick=-1;          // which empty slot is choosing a box
 function superSVG(s){
     const z=9.5,w=SUP_W*S3*z+S3*z/2+2,h=(SUP_H-1)*1.5*z+2*z+2;
@@ -16,6 +16,61 @@ function superSVG(s){
     }
     return out+'</svg>';
 }
+// ── THE DEEPS, drawn like the supers (Dylan 12-12): one 10 x 12 box per deep, bottom deep first.
+// The comb is filled from the middle out, so the cells closest to the queen go in the bottom deep, near the
+// middle and low on the frames (the brood nest), and the outer cells go higher and to the edges (honey).
+let _cellOrder=null,_boxSlots=null;
+function cellOrder(){if(!_cellOrder){_cellOrder=['0,0'];for(let R=1;R<=MAX_COMB_R;R++)ringCells(R).forEach(([q,r])=>_cellOrder.push(hkey(q,r)));}return _cellOrder;}
+function boxSlots(){   // grid slots of one deep, closest to the brood middle first
+    if(!_boxSlots){_boxSlots=[];for(let yr=0;yr<DEEP_H;yr++)for(let c=0;c<DEEP_W;c++)_boxSlots.push([c,yr]);
+        const cx=(DEEP_W-1)/2,cy=DEEP_H*0.6;_boxSlots.sort((a,b)=>Math.hypot(a[0]-cx,(a[1]-cy)*1.2)-Math.hypot(b[0]-cx,(b[1]-cy)*1.2));}
+    return _boxSlots;
+}
+function deepCellLook(c,k,sIdx,honeyCells,allCells){
+    if(c.t==='q')return['#b07818','#ffd860','q'];
+    if(c.t==='b'){if(c.d>0)return['#5a1a12','#b03828',''];if(c.a<0)return['#2e2014','#6a4a2a',''];if(c.a<=2)return['#3e2c1a','#7a5a34','egg'];if(c.a<=8)return['#3e2c1a','#7a5a34','larva'];return['#b88040','#e0aa60',''];}
+    const i=sIdx[k];
+    if(i<Math.floor(honeyCells))return['#e8a020','#ffc848',''];
+    if(i<honeyCells)return['#b07818','#ffc848',''];
+    if(i<allCells)return['#8a8a40','#d8d070',''];
+    return['#1c1a0c','#9a8636',''];
+}
+function deepSVG(b,ctx){
+    const z=9.5,w=DEEP_W*S3*z+S3*z/2+2,h=(DEEP_H-1)*1.5*z+2*z+2;
+    const ord=ctx.ranked.slice(b*DEEP_CELLS,(b+1)*DEEP_CELLS),slots=boxSlots();
+    let out=`<svg class="supsvg" viewBox="0 0 ${w.toFixed(0)} ${h.toFixed(0)}" width="100%">`;
+    for(let i=0;i<DEEP_CELLS;i++){
+        const[col,yr]=slots[i],cx=1+S3*z*(col+0.5+(yr%2?0.5:0)),cy=1+z+yr*1.5*z;
+        const p=cors(cx,cy,z-0.8).map(v=>v.toFixed(1)).join(' ');
+        const k=ord[i],c=k&&G.comb[k];
+        if(!c){out+=`<polygon points="${p}" fill="none" stroke="#3a3a26" stroke-width="0.7"/>`;continue;}
+        const[f,st,dot]=deepCellLook(c,k,ctx.sIdx,ctx.honeyCells,ctx.allCells);
+        out+=`<polygon points="${p}" fill="${f}" stroke="${st}" stroke-width="1"/>`;
+        if(dot==='egg')out+=`<ellipse cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="1.3" ry="2.6" fill="#f4f0e0"/>`;
+        else if(dot==='larva')out+=`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(2.2+(c.a-3)*0.5).toFixed(1)}" fill="#f0e6c8"/>`;
+        else if(dot==='q')out+=`<ellipse cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="3" ry="5" fill="#ffe080"/>`;
+    }
+    return out+'</svg>';
+}
+function deepCtx(){
+    const all=new Set(Object.keys(G.comb)),ranked=cellOrder().filter(k=>all.has(k));
+    const store=Object.keys(G.comb).filter(k=>G.comb[k].t==='s').sort((a,b)=>kdist(a)-kdist(b)||a.localeCompare(b));
+    const per=perCell(),sIdx={};store.forEach((k,i)=>sIdx[k]=i);
+    return{ranked,sIdx,honeyCells:G.honey/per,allCells:(G.honey+G.nectar)/per};
+}
+function deepCard(){
+    const ctx=deepCtx(),bs=broodStats();
+    let h=`<section class="card"><h3>Deep boxes <span class="sub">${G.deeps} of ${MAX_DEEPS} · ${Object.keys(G.comb).length} / ${combMax()} cells</span></h3>`;
+    for(let b=G.deeps-1;b>=0;b--){
+        const n=Math.max(0,Math.min(DEEP_CELLS,ctx.ranked.length-b*DEEP_CELLS));
+        h+=`<div class="supbox"><div class="row-top"><span class="rname">Deep ${b+1}${b===0?' <span class="lvtag">bottom</span>':''}</span><span class="rnum">${n} / ${DEEP_CELLS} cells</span></div>${deepSVG(b,ctx)}</div>`;
+    }
+    h+=`<div class="legend deeplegend"><span><i style="background:#f4f0e0"></i>egg</span><span><i style="background:#f0e6c8"></i>larva</span><span><i style="background:#b88040"></i>capped brood</span><span><i style="background:#2e2014;border:1px solid #6a4a2a"></i>empty brood</span><span><i style="background:#e8a020"></i>honey</span><span><i style="background:#8a8a40"></i>nectar</span><span><i style="background:#1c1a0c;border:1px solid #9a8636"></i>empty</span></div>
+      <div class="kv"><span>Brood</span><b>${bs.eggs} eggs · ${bs.larvae} larvae · ${bs.capped} capped</b></div>
+      <div class="kv"><span>Each storage cell holds</span><b>${f1(perCell())} lb${(G.combLvl||0)>0?` (deepened to level ${G.combLvl})`:''}</b></div>
+      ${deepButton()}</section>`;
+    return h;
+}
 function supWork(s){
     if(s.d<SUP_CELLS)return s.d?`Drawing comb: ${s.d} / ${SUP_CELLS} cells`:'Undrawn. The bees will draw it first.';
     if(s.L<3)return`Deepening to L${s.L+1}: ${s.dp} / ${SUP_CELLS} cells`;
@@ -29,11 +84,7 @@ function renderSupers(){
     h+=`<section class="card"><h3>${H().name} <span class="sub">${G.deeps} deep box${G.deeps>1?"es":""}</span></h3>
       <div class="kv"><span>Bees</span><b>${G.bees}</b></div>
       <div class="kv"><span>Stores in the deeps</span><b class="${bf>=90?'good':''}">${~~bf}%</b></div>${bar(bf,bf>=90?'greenbar':'')}
-      <div class="kv"><span>Brood</span><b>${bs.total} cells</b></div>
-      <div class="kv"><span>Deep boxes</span><b>${G.deeps} of ${MAX_DEEPS} · comb ${Object.keys(G.comb).length} / ${combMax()} cells</b></div>
-      ${deepButton()}
       <p class="hint">${G.sup.length?(G._up?`The bees are up in the supers. ${Math.floor(G.bees*SUP_CREW)} of them build there${winter?' slowly, for winter':''}.`:`The bees move up when the deeps are ${SUP_UP*100}% full.`):'No supers on this hive yet.'} They never take the honey they need for winter.</p>
-      ${btn('Look inside the deeps','view','data-v="hive"','wide ghost')}
     </section>`;
     // the stack, top box first
     h+=`<section class="card"><h3>Supers <span class="sub">${G.sup.length} / ${MAX_SUP} · ${f1(supHoney())} lb</span></h3>`;
@@ -57,6 +108,7 @@ function renderSupers(){
     const full=G.sup.filter(s=>supFull(s)&&s.fr).length;
     if(full&&!winter&&harvestOpen())h+=btn(`Pull all full supers (${full})`,'suppullall','','wide');
     h+=`<p class="hint">${harvestOpen()?'Pulled supers go to the Honey House and keep their comb.':`Until there's a Honey House and ${HARVEST_HIVES} hives, cutting the comb is the only harvest: it sells as rough comb, and the bees draw it again.`} A super needs a set of frames to be pulled.</p></section>`;
+    h+=deepCard();
     h+=feedCard();
     const st=k.st;
     h+=`<section class="card"><h3>Storehouse <span class="sub">shelf ${shelfUsed()} / ${k.shelf}</span></h3>
@@ -70,6 +122,7 @@ function renderSupers(){
 // adding a deep box to the active hive (B27 section 4)
 function deepError(){
     if(G.deeps>=MAX_DEEPS)return`${MAX_DEEPS} deep boxes is as big as a hive gets`;
+    if(G.deeps>=2&&G.bees<DEEP3_BEES)return`A third deep needs a hive of ${DEEP3_BEES} bees. This one has ${G.bees}`;
     if(G.season==='Winter')return'The hives stay closed in winter';
     if(!(G.boxes>0))return'No empty deep box. Build one at the workbench, or order one from Halloran';
     return null;
@@ -126,7 +179,7 @@ function renderRowan(){
         h+=`<section class="card"><h3>Halloran <span class="sub">${cr(k.money)}</span></h3>
           <div class="kv"><span>Rough comb waiting</span><b>${f1(k.comb)} lb</b></div>
           ${btn(`Sell it for ${cr(k.comb*COMB_PRICE)}`,'combsell',k.comb>=0.1?'':'disabled','wide')}
-          <p class="hint">Rough comb is ${COMB_PRICE} cr a pound. Cut it from a super on the Supers screen. The comb is lost, and the bees have to draw it again.</p>
+          <p class="hint">Rough comb is ${COMB_PRICE} cr a pound. Cut it from a super on the Hive screen. The comb is lost, and the bees have to draw it again.</p>
           <div class="lv-h">Send down by drop pod (${POD_DAYS} days)</div>
           ${Object.entries(ORDER).map(([t,O])=>`<div class="frow"><div class="fi"><div class="rname">${O.name}</div><div class="rdesc">${cr(O.price)} a ${O.unit}</div></div>
             <div class="fs">${btn('Order','order',`data-t="${t}" ${k.money>=O.price?'':'disabled'}`,'buybtn')}</div></div>`).join('')}
@@ -134,7 +187,7 @@ function renderRowan(){
         </section>`;
     }
     h+=`<section class="card"><h3>Sugar syrup <span class="sub">${k.sugar} gallon${k.sugar===1?'':'s'}</span></h3>
-      <p class="hint">Feed it on the Supers screen, any season but winter. A gallon is about ${FEED_LB} lb of stores. Each hive says in fall if it's short for winter.</p></section>`;
+      <p class="hint">Feed it on the Hive screen, any season but winter. A gallon is about ${FEED_LB} lb of stores. Each hive says in fall if it's short for winter.</p></section>`;
     // the Honey House
     if(!k.hh)h+=`<section class="card"><h3>The Honey House <span class="sub">${cr(HH_PRICE)}</span></h3>
       <p class="desc">Fix up the <i>Seedling</i>'s hold with parts from Halloran. With it, and ${HARVEST_HIVES} hives, the real harvest opens: supers are extracted and keep their comb.</p>

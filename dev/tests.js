@@ -16,6 +16,7 @@ function fullHive(h){
     h=h||H();
     const keys=[];for(let R=1;R<=MAX_COMB_R;R++)ringCells(R).forEach(([q,r])=>keys.push(hkey(q,r)));
     h.comb={'0,0':{t:'q',a:-1}};
+    h.deeps=MAX_DEEPS;keys.length=Math.min(keys.length,1+MAX_DEEPS*DEEP_CELLS-1);   // only as many cells as three deeps hold
     keys.forEach((k,i)=>h.comb[k]=kdist(k)<=4?{t:'b',a:i%3?(i%20):-1}:{t:'s',a:-1});
     h.deeps=MAX_DEEPS;h.bees=300;h.honey=300*LBS;h.nectar=0;h.nurses=40;h.processors=20;h.builders=4;h.guards=10;h.swarm=0;h.qless=0;
     return h;
@@ -223,3 +224,9 @@ T('simple','the queen follows the seasons; no laying modes, painting or auto-que
 T('simple','an old save: queens go auto and pollinators become a count',()=>{__fresh();goTo(60);H().qMode='normal';H().pa={'9,9':4};H().pollN=0;
     window.__realSave();ok(load(),'load');eq(H().qMode,'auto','queen');eq(H().pollN,4,'pollinator count');eq(G.hmode,'inspect','painting');});
 
+T('simple','deeps are 120 cells, the second any time, the third only for a strong hive',()=>{__fresh();goTo(30);G.boxes=3;eq(DEEP_CELLS,120,'deep size');
+    ok(addDeep(),'second deep');eq(G.deeps,2,'deeps');G.bees=DEEP3_BEES-1;ok(!addDeep(),'third deep on a small hive');eq(G.deeps,2,'deeps');
+    G.bees=DEEP3_BEES;ok(addDeep(),'third deep on a strong hive');eq(combMax(),1+3*DEEP_CELLS,'room');});
+T('simple','the hive screen draws every deep as a box of cells, and Land is part of Workers',()=>{__fresh();goTo(60);fullHive();
+    const h=deepCard();eq((h.match(/<polygon/g)||[]).length,MAX_DEEPS*DEEP_CELLS,'cells drawn');ok(!CTABS.some(t=>t[0]==='land'),'Land tab still there');});
+T('simple','bees with no job go foraging by the end of the day',()=>{__fresh();goTo(30);days(1);G.bees+=20;hiveDay();eq(idle(),0,'idle bees at the end of the day');});

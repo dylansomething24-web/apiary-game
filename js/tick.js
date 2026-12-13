@@ -165,7 +165,7 @@ function hiveDay(){
         let n=layNow();
         const empties=Object.entries(G.comb).filter(([k,c])=>c.t==='b'&&c.a<0&&!(c.d>0)&&!c.p).sort((a,b)=>kdist(a[0])-kdist(b[0]));
         for(const[,c]of empties){if(n<=0)break;c.a=0;n--;}
-        if(n>=layNow()&&G.day>3&&!jobAuto('builders'))warnOnce('lay','The queen has no empty brood cells to lay in. Build comb or paint brood cells.',8);
+        if(n>=layNow()&&G.day>3&&!jobAuto('builders'))warnOnce('lay',`The queen has no empty brood cells to lay in. ${G.deeps<MAX_DEEPS?'Add a deep box, or builders to draw comb.':'Builders draw more comb as cells open up.'}`,8);
     }
 
     // Natural deaths: field bees wear out fast, house bees slower, everyone rests in winter
@@ -176,7 +176,7 @@ function hiveDay(){
     if(G.kp)eatSupers();
     if(G.honey<0){
         G.honey=0;const s=Math.max(1,Math.floor(G.bees*.05));G.bees-=s;
-        warnOnce('starve',`The colony is starving — ${s} bee${s>1?'s':''} died.${jobAuto('foragers')&&jobAuto('processors')?'':' Get foragers and processors working.'}`,3);
+        warnOnce('starve',`The colony is starving — ${s} bee${s>1?'s':''} died.${G.kp&&G.season!=='Winter'?' Feed it syrup on the Hive screen.':''}${jobAuto('processors')?'':' Check it has processors.'}`,3);
     }
     G.bees=Math.max(0,G.bees);G._died=died;
     if(G.bees<=20&&G._peakB>30)G._wasLow=true;
@@ -249,6 +249,8 @@ function hiveDay(){
     // early spring, before the flowers: running low
     if(G.season==='Spring'&&G.day<=20&&G.honey<G.bees*ADULT_COST*7&&!(G.feed>0))warnOnce('spring','Stores are almost gone and the flowers are only starting. Feed syrup now.',6);
 
+    // anyone without a job goes foraging (Dylan 12-12)
+    reflowForagers();
     // Collapse
     if(G.bees<=2){if(++G._low>=3)H().dead=true;}else G._low=0;
 }

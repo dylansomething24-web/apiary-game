@@ -25,7 +25,9 @@ window.__autoDay=function(opts){
         if(G.season!=='Winter'&&G.deeps<MAX_DEEPS&&G.boxes>0&&Object.keys(G.comb).length>=combMax()-3)addDeep();
         // feeding when warned: in fall for winter, in early spring if the stores run out before the flowers
         if(G.season!=='Winter'&&k.sugar>0){
-            const short=G.season==='Fall'?springNeed()-G.honey-(G.feed||0):G.season==='Spring'&&G.day<=25?G.bees*ADULT_COST*10-G.honey-(G.feed||0):0;
+            // and any time a hive runs out (the starving warning says to feed)
+            const starving=G.honey<G.bees*ADULT_COST*2&&!(G.feed>0);
+            const short=G.season==='Fall'?springNeed()-G.honey-(G.feed||0):G.season==='Spring'&&G.day<=25?G.bees*ADULT_COST*10-G.honey-(G.feed||0):starving?FEED_LB:0;
             if(short>0)feedHive(Math.min(k.sugar,Math.ceil(short/FEED_LB)));
         }
         if(G.season==='Winter')return;
@@ -53,7 +55,8 @@ window.__autoDay=function(opts){
             if(k.comb>=1)sellComb();
             // sugar: enough for the hives that are short, ordered in late summer, fall, or early spring
             const shortGal=G.hives.reduce((a,h)=>a+withHive(h,()=>Math.max(0,Math.ceil((springNeed()-G.honey-(G.feed||0))/FEED_LB))),0);
-            const sugarSoon=G.season==='Fall'||(G.season==='Summer'&&G.day>=seasonStart('Fall')-15)||(G.season==='Spring'&&G.day<=20);
+            const hungry=G.hives.some(h=>h.honey<h.bees*ADULT_COST*2)&&G.season!=='Winter';
+            const sugarSoon=hungry||G.season==='Fall'||(G.season==='Summer'&&G.day>=seasonStart('Fall')-15)||(G.season==='Spring'&&G.day<=20);
             if(sugarSoon&&shortGal>k.sugar+k.orders.filter(o=>o.t==='sugar').length*GAL_PER_BUCKET&&k.money>=ORDER.sugar.price)order('sugar',1);
             if(G.boxes<1&&k.money>=ORDER.deep.price+200&&!k.orders.some(o=>o.t==='deep'))order('deep',1);
             if(!k.hh&&hiveCount()>=2&&k.money>=HH_PRICE+150)buyHouse();

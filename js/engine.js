@@ -19,11 +19,12 @@ const NURSE_CAP=4;       // larvae one nurse can feed
 const LARVA_COST=0.04*LBS;   // lb honey per larva per day
 const ADULT_COST=0.04*LBS,WINTER_COST=0.03*LBS;   // winter is twice as long now (30 days), so it costs half per day
 const FORAGE_K=0.045*LBS;     // nectar per bee per forage point per day (B21: lowered from 0.07)
-const MAX_COMB_R=9;      // 271 cells (B21: lowered from 12)
+const MAX_COMB_R=11;     // 397 cells: room for three 120-cell deeps (12-12)
 const MAX_CELLS=3*MAX_COMB_R*(MAX_COMB_R+1)+1;
 // deep boxes (B27 section 4): the brood nest is boxes, each 90 cells. A hive draws no more comb than its
 // boxes hold; three deeps are the old full comb.
-const DEEP_CELLS=90,MAX_DEEPS=3;
+const DEEP_CELLS=120,MAX_DEEPS=3;   // 10 x 12 cells: a deep is about 1.5 times a 10 x 8 super, like the real boxes (12-12)
+const DEEP_W=10,DEEP_H=12,DEEP3_BEES=150;   // the third deep needs a hive this strong (Dylan 12-12)
 const SWARM_CELL=5*LBS;   // honey a queen cell costs
 // ── ROWAN AND THE WRECK (B27, B28, B29): money in credits, salvage before forests, Halloran over the radio ──
 const START_MONEY=100;
@@ -480,7 +481,7 @@ function ordinal(n){return n+(['th','st','nd','rd'][(n%100>10&&n%100<14)?0:Math.
 // a hive's state (B19): Growing, Full, Ready. Strength = how much of the comb cap it fills.
 // strength is measured against the hive's own boxes, but never less than two deeps: a one-deep hive is never
 // Full, so only a strong hive can be split (the harness caught a 90-bee split being split again the next day)
-function hiveStrength(h){const cells=Object.keys(h.comb).length,mx=Math.max(combMax(h),1+2*DEEP_CELLS);return Math.min(cells/mx,h.bees/(mx*0.6));}
+function hiveStrength(h){const cells=Object.keys(h.comb).length,mx=Math.max(combMax(h),181);return Math.min(cells/mx,h.bees/(mx*0.6));}
 function hiveCondition(h){
     if(h.qless>0)return{t:'No laying queen',ok:false};
     if(h.honey<0.25&&G.season!=='Winter')return{t:'Hungry',ok:false};

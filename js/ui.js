@@ -35,7 +35,7 @@ function alerts(e){
         ?['warn','Brood cells are full — builders are deepening storage, not adding comb. Pause it in Colony → Hive.']
         :G.builders>0&&e.canBuild
         ?['info','Brood cells are full — the queen waits while builders add comb.']
-        :['warn','No empty brood cells — the queen can’t lay. Add builders or paint brood cells.']);
+        :['warn',`No empty brood cells — the queen can’t lay. ${G.deeps<MAX_DEEPS?'Add a deep box, or builders to draw comb.':'Add builders to draw comb.'}`]);
     if(G.swarm>=60&&G.season!=='Winter')out.push([G.swarm>=85?'bad':'warn',`Swarm pressure ${~~G.swarm}% — tap to split or raise a queen cell.`,'swarm']);
     if(G.kp&&G.season!=='Winter'){
         if(G.sup.some(supFull))out.push(['warn',G.sup.length<MAX_SUP&&boxesStored()?'A super is 90% full. Pull it or add another.':'A super is 90% full. Pull it to make room.']);
@@ -45,7 +45,7 @@ function alerts(e){
     if(G.honey+G.nectar>=e.cap-0.15&&e.nectarIn>0&&!(G.kp&&supRoom()>0.25))out.push(['warn',G.kp?(G.deeps<MAX_DEEPS&&!e.canBuild?'The deeps and supers are full. Add a deep box or a super, or cut the comb.':'The deeps and supers are full. Add a super, or pull or cut the comb.'):A('builders')?'The comb is full — nectar is being turned away.':'Storage full — add builders or paint storage cells.']);
     if(!A('processors')&&G.nectar>1&&e.nectarIn>e.procCap)out.push(['warn','Nectar is piling up — add processors.']);
     if(G.season==='Fall'&&A('builders')&&G.honey<winterReserve())out.push(['warn',`Short of the winter reserve: ${G.honey.toFixed(0)} / ${winterReserve()} lb. Building has stopped.`]);
-    else if(G.season==='Fall'&&G.honey+(G.feed||0)<springNeed())out.push(['warn',`Short for winter: ${f1(G.honey+(G.feed||0))} of about ${springNeed()} lb. Feed syrup on the Supers screen.`]);
+    else if(G.season==='Fall'&&G.honey+(G.feed||0)<springNeed())out.push(['warn',`Short for winter: ${f1(G.honey+(G.feed||0))} of about ${springNeed()} lb. Feed syrup on the Hive screen.`]);
     if(!A('foragers')&&G.season!=='Winter'&&foragerTotal()>0){
         // a field past its bloom: point to a better one in reach (B21: fields fade as the bloom passes)
         const best=Math.max(0,...Object.keys(G.tiles).filter(k=>inRange(G.tiles[k])&&TD[G.tiles[k].type].forage&&!isMill(k)&&tileForagers(k)<tileSlots(k)).map(k=>bloomMult(G.tiles[k].type,G.day)*TD[G.tiles[k].type].forage*STAGE_MULT[G.tiles[k].stage]));
@@ -76,7 +76,7 @@ function hud(e,fromTick){
     $('tab-shop').classList.toggle('dot',shopDot());
     const kp=G.kp;$('h-money').hidden=!kp;
     if(kp){$('h-money').textContent=cr(kp.money)+(kp.debt?' · owe '+cr(kp.debt):'');$('h-money').classList.toggle('bad',kp.debt>0);}
-    $('tab-house').hidden=!kp;$('tab-house').textContent=kp&&kp.hh?'Honey House':'Rowan';const t2=$('tab-hive');t2.textContent=kp?'Supers':'Hive';t2.dataset.v=kp?'supers':'hive';
+    $('tab-house').hidden=!kp;$('tab-house').textContent=kp&&kp.hh?'Honey House':'Rowan';const t2=$('tab-hive');t2.textContent='Hive';t2.dataset.v=kp?'supers':'hive';   // one hive screen: supers on top, deeps below (12-12)
     document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.v===G.view||(G.view==='hive'&&t.id==='tab-hive')));
     $('speed-btn').textContent=(G.speed===0.5?'½':G.speed)+'×';
     const pb=$('pause-btn');pb.textContent=G.paused?'▶ Play':'❚❚';pb.classList.toggle('on',!!G.paused);    // the most urgent problem in any hive
@@ -241,6 +241,7 @@ function setCell(k,v,quiet){
 
 // ── VIEWS ─────────────────────────────────────────────────────────────────────
 function setView(v){
+    if(v==='hive'&&G.kp)v='supers';   // the round comb view is gone: the deeps are drawn on the hive screen (12-12)
     if(G.view===v)return;
     if(!G.hives.length&&(v==='hive'||v==='supers')){toast(`No hive at ${mapDef().name} to look inside yet`,'info');return;}
     if(window._S)window._S.saveCam();
@@ -337,7 +338,7 @@ function swarmCard(hv,i){return withHive(hv,()=>{
 });}
 
 // ── COLONY PAGE ONCE EVERY JOB IS AUTOMATED (the hives run themselves) ────────
-const CTABS5=[['hives','Hives'],['land','Land'],['swarms','Swarms']];
+const CTABS5=[['hives','Hives'],['swarms','Swarms']];
 let _hx={};   // which hive rows are open on the Hives tab
 function renderColonyAuto(e){
     if(!CTABS5.some(t=>t[0]===G.ctab))G.ctab='hives';
@@ -379,13 +380,9 @@ function renderColonyAuto(e){
             }
             h+=`</div>`;
         });});
-        h+=`</section>`+roadCard();
+        h+=`</section>`+autoFields(e)+landCards()+roadCard();
         h+=`<section class="card"><h3>${G._colonyName||'Your Colony'}</h3>
           ${btn('See progress','progress','','wide')}</section>`;
-    }
-    if(tab==='land'){
-        h+=autoFields(e);
-        h+=landCards();
     }
     if(tab==='swarms'){
         G.hives.map((hv,i)=>({hv,i})).sort((a,b)=>b.hv.swarm-a.hv.swarm).forEach(({hv,i})=>{h+=swarmCard(hv,i);});
@@ -395,7 +392,7 @@ function renderColonyAuto(e){
     if(_lastCtab!==tab){$('cbody').scrollTop=0;_lastCtab=tab;}
 }
 
-const CTABS=[['hive','Hive'],['workers','Workers'],['land','Land'],['queen','Queen']];
+const CTABS=[['hive','Hive'],['workers','Workers'],['queen','Queen']];   // Land is part of Workers now (Dylan 12-12)
 let _lastCtab='';
 function renderColony(e){
     if(!G.hives.length){
@@ -442,7 +439,7 @@ function renderColony(e){
     </section>`;
     }
 
-    if(tab==='land'&&jobAuto('foragers'))h+=autoFields(e);
+    if(tab==='workers'&&jobAuto('foragers'))h+=autoFields(e);
     else if(tab==='land'){
     const fk=Object.keys(G.fa).sort((a,b)=>tileYield(b)*G.fa[b]-tileYield(a)*G.fa[a]);
     const mini=(a,k)=>`<button data-a="${a}" data-k="${k}" data-d="-1">−</button><button data-a="${a}" data-k="${k}" data-d="1">+</button>`;
@@ -455,7 +452,7 @@ function renderColony(e){
     </section>`;
 
     }
-    if(tab==='land')h+=landCards();
+    if(tab==='workers')h+=landCards();
 
     if(tab==='queen'){
     const qb=(m,l)=>btn(l,'qmode',`data-v="${m}"`,G.qMode===m?'on':'');
@@ -481,8 +478,8 @@ function renderColony(e){
     ${G.qMode==='auto'?'<p class="hint">The Auto queen is managing which cells are brood and which are storage.</p>':`<div class="kv"><span>New cells become</span></div>
     <div class="seg">${[['auto','Auto'],['b','Brood'],['s','Storage']].map(([v,l])=>btn(l,'newcomb',`data-v="${v}"`,G.newComb===v?'on':'')).join('')}</div>`}
     ${G.qMode==='auto'?'':`<p class="hint">${G.newComb==='auto'?'Auto keeps brood in the middle and honey around the outside, like a real hive. The queen gets about three weeks of room.':G.newComb==='b'?'Every new cell is brood.':'Every new cell is storage.'}</p>`}
-    ${total>=maxCells?`<p class="note">${G.deeps<MAX_DEEPS?'Every deep is drawn. Add a deep box on the Supers screen to give the bees room.':'The comb has reached its full size.'}</p>`:''}
-    ${btn('Look inside the hive','view','data-v="hive"','wide')}
+    ${total>=maxCells?`<p class="note">${G.deeps<MAX_DEEPS?'Every deep is drawn. Add a deep box on the Hive screen to give the bees room.':'The comb has reached its full size.'}</p>`:''}
+    ${btn('Look inside the hive','view',G.kp?'data-v="supers"':'data-v="hive"','wide')}
     </section>`;
 
     h+=`<section class="card"><h3>Deepen the cells <span class="sub">level ${lvl} / ${DEEP_CAPS.length-1}</span></h3>`;
@@ -636,7 +633,7 @@ function renderPanel(e){
             title=hv.name;
             body=`<div class="chips"><span class="chip st-tag st-${hiveState(hv)}">${hiveState(hv)}</span><span class="chip">${hiveCondition(hv).t}</span></div>`+(hi===G.ci||hi<0
               ?`<div class="kv"><span>Bees</span><b>${G.bees} (${idle()} idle)</b></div><div class="kv"><span>Honey</span><b>${f1(G.honey)} lb</b></div>
-                ${btn('Manage workers','view','data-v="colony" data-t="workers"','wide')}${G.kp?btn('Supers','view','data-v="supers"','wide'):''}${btn('Look inside the hive','view','data-v="hive"','wide')}`
+                ${btn('Manage workers','view','data-v="colony" data-t="workers"','wide')}${btn('Look inside the hive','view',G.kp?'data-v="supers"':'data-v="hive"','wide')}`
               :`<div class="kv"><span>Bees</span><b>${hv.bees}</b></div><div class="kv"><span>Honey</span><b>${f1(hv.honey)} lb</b></div>
                 ${btn('Go to this hive','gohive',`data-i="${hi}"`,'wide')}`)+travelButtons(hv);
         }else if(t.type==='DEAD_ZONE'){
