@@ -11,7 +11,7 @@ const XP_LABEL={honey:['Honey made','lb'],bees:['Bees raised',''],comb:['Comb dr
 // sources that exist today; the rest arrive with their build steps
 const XP_LIVE=['honey','bees','comb','heal','terr'];
 // total XP to reach each level (index = level). Past the table, each level costs 20% more than the last.
-const LV_XP=[0,0,50,400,700,1000,1600,2300,3000,4000,5300,7000,8600,10200,12000,15000,17500,20000];
+const LV_XP=[0,0,50,400,700,1000,1900,3000,4500,6300,8300,10500,12000,13500,15000,16500,18000,20000];   // levels 6+ retuned 12-12: hives fill and split sooner now
 const TALLY=10;
 function lvXP(n){
     if(n<LV_XP.length)return LV_XP[n];
@@ -37,14 +37,14 @@ function nextTally(){return TALLY-((G.day-1)%TALLY)-1;}   // days until the next
 const LADDER=[
     {lv:1, txt:'The hive, all three deeps, salvage, the radio, Halloran, rough comb and sugar feeding', on:true},
     {lv:2, txt:'Scouting territories', on:true},
-    {lv:3, txt:'Pollinators and queen laying modes', on:true},
+    {lv:3, txt:'Pollinators', on:true},
     {lv:4, txt:'Strong pollinators', on:true},
     {lv:5, txt:'Splits, and buying room for more hives', on:true},
     {lv:6, txt:'The first Blight colony, guard bees and pest jobs', on:false},
     {lv:7, txt:'Pollination work', on:false},
     {lv:8, txt:'The Honey House can be bought (the harvest still needs 3 hives)', on:true},
     {lv:9, txt:'Halloran buys extracted honey in bulk, and the Sawpit', on:false},
-    {lv:10,txt:'The first helper bees (Auto jobs for now), mad bees and Blight sickness', on:true},
+    {lv:10,txt:'The first helper bees (Auto nurses, processors, guards and builders for now), mad bees and Blight sickness', on:true},
     {lv:11,txt:'Swarm watch', on:true},
     {lv:12,txt:'Carpenter bees, the handcart and better tools', on:false},
     {lv:13,txt:'Honey House bees', on:false},

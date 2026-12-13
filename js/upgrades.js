@@ -3,7 +3,9 @@
 // and then it is bought. Bee upgrades
 // cost honey, paid by the hive with the most honey above its winter reserve. One purchase covers
 // every hive, including hives founded later. Design: vault note 13 Upgrades Shop Design.
-function owns(id){return!!(G.up&&G.up[id]);}
+// Auto queen, Auto foragers and Auto deepening are how the game works now (Dylan 12-12), so they always count as owned
+const ALWAYS_ON={a_queen:1,a_foragers:1,a_deep:1};
+function owns(id){return!!(ALWAYS_ON[id]||(G.up&&G.up[id]));}
 const JOBS=['nurses','processors','guards','builders','foragers'];
 function jobAuto(j){return owns('a_'+j);}
 function anyJobAuto(){return JOBS.some(jobAuto);}
@@ -15,18 +17,12 @@ const UPG=[
     {id:'poll',name:'Pollinators',cost:3,
      desc:'Send bees to bring dead zones back to life.',
      need:()=>[LV(3)]},
-    {id:'qmodes',name:'Queen laying modes',cost:3,
-     desc:'Choose how hard the queen lays: conserve, normal or overdrive.',
-     need:()=>[LV(3)]},
     {id:'poll2',name:'Strong pollinators',cost:6,
      desc:'Pollinators restore dead zones 20% faster.',
      need:()=>[bought('poll'),LV(4)]},
     {id:'split',name:'Splitting',cost:6,
      desc:'Split a crowded hive to found a new one, instead of losing bees to a swarm.',
      need:()=>[LV(5)]},
-    {id:'a_queen',name:'Auto queen',cost:15,auto:true,
-     desc:'Every queen follows the seasons: hard in spring, steady in summer, light in fall, resting in winter. She keeps only the brood room she can fill, and the rest becomes storage.',
-     need:()=>[bought('qmodes'),LV(10)]},
     {id:'a_nurses',name:'Auto nurses',cost:10,auto:true,
      desc:'Each hive keeps enough nurses for its larvae and the eggs about to hatch.',
      need:()=>[LV(10)]},
@@ -39,12 +35,6 @@ const UPG=[
     {id:'a_builders',name:'Auto builders',cost:12,auto:true,
      desc:'Builders draw new comb, using only honey above the winter reserve.',
      need:()=>[LV(10)]},
-    {id:'a_deep',name:'Auto deepening',cost:12,auto:true,
-     desc:'Once the comb is full size, builders deepen the storage cells on their own.',
-     need:()=>[bought('a_builders')]},
-    {id:'a_foragers',name:'Auto foragers',cost:15,auto:true,
-     desc:'Every morning the spare bees go to the best open fields.',
-     need:()=>[bought('a_builders')]},
     {id:'swatch',name:'Swarm watch',cost:10,
      desc:`Every hive raises a swarm cell on its own when swarm pressure reaches 90%. Each cell costs that hive ${SWARM_CELL} lb of honey.`,
      need:()=>[LV(11)]},

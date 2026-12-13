@@ -13,14 +13,35 @@ function freeForagers(n){
         if(--G.fa[wk]<=0)delete G.fa[wk];
     }
 }
-// send n bees to the best open fields; returns how many found no room
+// priority hexes (Dylan 12-12): Rowan marks them on the map, and the bees go there first
+function prioKey(k){return`${curMap().id}:${k}`;}
+function isPrio(k){return!!(G.prio&&G.prio[prioKey(k)]);}
+function togglePrio(k){G.prio=G.prio||{};const id=prioKey(k);if(G.prio[id])delete G.prio[id];else G.prio[id]=1;return!!G.prio[id];}
+// send n bees to the best open fields, priority hexes first; returns how many found no room
 function placeForagers(n){
     G.fa={};
-    const ks=Object.keys(G.tiles).filter(k=>inRange(G.tiles[k])&&TD[G.tiles[k].type].forage&&!isMill(k)).sort((a,b)=>tileYield(b)-tileYield(a));
+    const ks=Object.keys(G.tiles).filter(k=>inRange(G.tiles[k])&&TD[G.tiles[k].type].forage&&!isMill(k)).sort((a,b)=>isPrio(b)-isPrio(a)||tileYield(b)-tileYield(a));
     for(const k of ks){if(n<=0)break;const room=tileSlots(k)-tileForagers(k);if(room<=0)continue;const m=Math.min(room,n);G.fa[k]=m;n-=m;}
     return n;
 }
+// pollinators (Dylan 12-12): the player sets how many bees heal; they spread over the dead zones in reach,
+// priority hexes first, then the ones closest to done. Up to PA_TILE on one zone.
+const PA_TILE=10;
+function placePollinators(){
+    G.pa={};
+    if(G.season==='Winter'||!owns('poll'))return;
+    let n=Math.max(0,Math.min(G.pollN||0,G.bees-G.nurses-G.processors-G.builders-G.guards-scoutTotal()));
+    const h=H(),ks=Object.keys(G.tiles).filter(k=>{const t=G.tiles[k];return t.type==='DEAD_ZONE'&&hdist(t.q,t.r,h.q,h.r)<=G.frad;})
+        .sort((a,b)=>isPrio(b)-isPrio(a)||(G.restore[b]||0)-(G.restore[a]||0)||hiveDist(G.tiles[a])-hiveDist(G.tiles[b]));
+    for(const k of ks){if(n<=0)break;const room=PA_TILE-paTotal(k);if(room<=0)continue;const m=Math.min(room,n);G.pa[k]=m;n-=m;}
+}
+// after the player changes a job by hand: everyone left over goes back out foraging
+function handFree(){return Math.max(0,G.bees-G.nurses-G.processors-G.builders-G.guards-pollTotal()-scoutTotal());}
+function reflowForagers(){if(G.season==='Winter'){G.fa={};G._rest=0;return;}G._rest=placeForagers(handFree());}
 function planJobs(){
+    placePollinators();
+    // deepening is automatic (Dylan 12-12): once the boxes are full of comb, the builders deepen the cells
+    G.deepen=!nextFrontier()&&(G.combLvl||0)<DEEP_CAPS.length-1&&combCount('s')>0;
     const winter=G.season==='Winter',A={};JOBS.forEach(j=>A[j]=jobAuto(j));
     const prev={nurses:G.nurses,processors:G.processors,guards:G.guards,builders:G.builders,foragers:foragerTotal()};
     let free=G.bees-pollTotal()-scoutTotal();
@@ -38,7 +59,6 @@ function planJobs(){
     let bWant=0;
     if(A.builders){
         const canBuild=!!nextFrontier(),lvl=G.combLvl||0;
-        if(owns('a_deep'))G.deepen=!canBuild&&lvl<DEEP_CAPS.length-1;
         const dp=deepening();
         const perDay=dp?DEEP_RATE*DEEP_COST[lvl]:canBuild?BUILD_RATE*cellCost():0;
         if(perDay>0){

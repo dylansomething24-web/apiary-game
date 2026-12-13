@@ -11,7 +11,7 @@ window.manageHive=function(opts,onSplit){
       if(!owns('a_deep')&&opts.deepen&&G.bees>150&&!G.deepen&&(G.combLvl||0)<3&&G.season!=='Winter')G.deepen=true;
       if(opts.buy!==false)UPG.forEach(u=>{if(upOpen(u)&&!owns(u.id))buyUp(u.id,true);});
       if(owns('qmodes')&&opts.q&&G.qMode!=='auto')G.qMode=opts.q;
-      if(owns('poll')&&G.season!=='Winter'){const dz=Object.keys(G.tiles).filter(k=>G.tiles[k].type==='DEAD_ZONE'&&inRange(G.tiles[k]));let want=Math.floor(G.bees*0.1);let have=pollTotal();dz.forEach(k=>{if(have>=want)return;const n=Math.min(want-have,idle(),10-(G.pa[k]||0));if(n>0){G.pa[k]=(G.pa[k]||0)+n;have+=n;}});}
+      if(owns('poll'))G.pollN=Math.floor(G.bees*0.1);   // a player sets how many bees heal (12-12)
       if(G.season!=='Winter'&&G.trips.length<2&&idle()>=6){const ks=Object.keys(G.fog).filter(k=>scoutable(k)&&!tripOf(k)).sort((a,b)=>hiveDist(G.fog[a])-hiveDist(G.fog[b]));if(ks[0])sendTrip(ks[0],4);}
       if(!jobAuto('foragers')&&G.day%10===0&&G.season!=='Winter'){G.fa={};}   // a player re-picks fields as the bloom moves
       if(idle()>0&&G.season!=='Winter'&&!jobAuto('foragers'))ACT.autoforage();

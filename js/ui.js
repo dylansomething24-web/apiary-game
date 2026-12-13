@@ -69,7 +69,7 @@ function hud(e,fromTick){
     $('h-date').textContent=`${G.season} · Day ${dayInSeason(G.day)} · Year ${G.year}`;
     $('h-date').style.color=SCOL[G.season];
     $('h-stage').textContent=`Level ${lvl()} ›`;
-    $('h-wx').innerHTML=[0,1,2,3].map(i=>{const d=G.day+i;const ic=d>YEAR?'·':WX[wxOn(d)].icon;return i?ic:`<b>${ic}</b>`;}).join('');
+    $('h-wx').innerHTML='🌼';
     const bn=bloomNow(G.day);
     $('h-bloom').innerHTML=G.season==='Winter'?`Winter rest · spring in ${YEAR-G.day+1} days`
         :`In bloom: <b>${bn.cur[1]}</b>${bn.nxt&&bn.nxt[0]<seasonStart('Winter')?` · next: ${bn.nxt[1]} in ${bn.nxt[0]-G.day} day${bn.nxt[0]-G.day===1?'':'s'}`:''}`;
@@ -109,8 +109,9 @@ const ACT={
     role(d){
         if(jobAuto(d.r)){toast('The hives handle this job on their own now','info');return;}
         const r=d.r,delta=+d.d;
-        if(delta>0){const n=Math.min(delta,idle());if(!n){toast('No idle bees — take some off another job first','warn');return;}G[r]+=n;}
+        if(delta>0){const n=Math.min(delta,handFree());if(!n){toast('Every bee is on a job — take some off another job first','warn');return;}G[r]+=n;}
         else G[r]=Math.max(0,G[r]+delta);
+        reflowForagers();
     },
     fa(d){
         const k=d.k,delta=+d.d,t=G.tiles[k];
@@ -139,8 +140,9 @@ const ACT={
     pa(d){
         if(!owns('poll')){toast('Buy Pollinators in Upgrades first. They open at level 3.','warn');return;}
         if(G.season==='Winter'){toast('Pollinators rest in winter. They head back out in spring.','info');return;}
-        const delta=+d.d;if(delta>0)paAdd(d.k,delta);else paRemove(d.k,-delta);
+        const delta=+d.d;G.pollN=Math.max(0,(G.pollN||0)+delta);placePollinators();reflowForagers();
     },
+    prio(d){const on=togglePrio(d.k);if(!on){}toast(on?'Marked as a priority. The bees go here first.':'No longer a priority.',on?'green':'info');G.hives.forEach(h=>withHive(h,()=>{placePollinators();reflowForagers();}));if(window._S)window._S.refresh();},
     pbees(d){if(G.sel)G.sel.n=(G.sel.n||0)+(+d.d);},
     tripgo(d){if(G.sel&&sendTrip(d.k,G.sel.n))closePanel();},
     tripend(d){const t=G.trips.find(x=>x.id===+d.id);if(t)endTrip(t,'The scouts head home');if(G.sel&&G.sel.kind==='fog')closePanel();},
@@ -195,13 +197,11 @@ const ACT={
     restart(){newGame();},
     ystory(){ovHide('ov-y');const n=_storyQ.shift();if(n)setTimeout(()=>showStory(...n),250);return'norender';},
     wxinfo(){
-        const rows=[0,1,2,3,4,5,6].map(i=>{const d=G.day+i;if(d>YEAR)return'';const w=WX[wxOn(d)];
-            return`<div class="gm-row"><span>${i?`${seasonOf(d)} ${dayInSeason(d)}`:'Today'}</span><b>${w.icon} ${w.label}${wxOn(d)==='heat'&&d>=DEARTH[0]&&d<=DEARTH[1]?' (dry spell)':''}</b></div>`;}).join('');
         const cur=bloomNow(G.day).cur;
         const cal=BLOOM_EVENTS.filter(e=>e[0]<seasonStart('Winter')).map(e=>`<div class="gm-row"><span>${seasonOf(e[0])} ${dayInSeason(e[0])}</span><b class="${cur===e?'good':''}">${e[1]}</b></div>`).join('');
-        showStory('☀','Weather and bloom',`This year: ${WX_YEARS[G.wxType]?WX_YEARS[G.wxType].name:'a fair year'}. Rain keeps the foragers home, cloud slows them, and heat in the dry spell halves the flow.`,
+        showStory('🌼','The bloom','The flowers come and go by season. Every day is good flying weather.',
             'Each flower type has its own season. Clover and sunflowers peak in summer, the forest edge in linden time, wildflowers again in fall.',
-            `<div class="lv-h">The next week</div>${rows}<div class="lv-h" style="margin-top:10px">The bloom calendar</div>${cal}`);
+            `<div class="lv-h">The bloom calendar</div>${cal}`);
         return'norender';
     },
     capslide(d,el){G._capv=+el.value;const o=$('cap-v');if(o)o.textContent=cr(G._capv);return'norender';},
@@ -284,19 +284,20 @@ function landCards(){
     const dz=Object.keys(G.tiles).filter(k=>G.tiles[k].type==='DEAD_ZONE');
     const reach=k=>paHives(k).length>0,near=k=>{const t=G.tiles[k];return Math.min(...G.hives.map(hv=>hdist(t.q,t.r,hv.q,hv.r)));};
     const count=k=>paTotal(k)+(winter?G.hives.reduce((a,hv)=>a+((hv._paW||{})[k]||0),0):0);
-    h+=`<section class="card"><h3>Pollinators <span class="sub">${dz.reduce((a,k)=>a+count(k),0)} restoring</span></h3>`;
+    h+=`<section class="card"><h3>Pollinators <span class="sub">${dz.reduce((a,k)=>a+paTotal(k),0)} restoring</span></h3>`;
     if(!owns('poll'))h+=`<p class="hint">${upOpen(upById('poll'))?'Pollinators are open in Upgrades. Buy them to bring dead zones back to life.':'Pollinators open in Upgrades at level 3. They bring dead zones back to life.'}</p>`;
-    else if(!dz.length)h+=`<p class="hint">No dead zones on your land.</p>`;
     else{
-        dz.sort((a,b)=>reach(b)-reach(a)||count(b)-count(a)||(G.restore[b]||0)-(G.restore[a]||0)||near(a)-near(b));
-        const rate=PA_RATE*(owns('poll2')?1.2:1),far=dz.filter(k=>!reach(k)&&!count(k)).length;
-        h+=dz.filter(k=>reach(k)||count(k)).map(k=>{const ok=reach(k),p=G.restore[k]||0,n=count(k);
-            const from=G.hives.length>1&&paTotal(k)?' · '+G.hives.filter(hv=>hv.pa[k]).map(hv=>`${hv.name} ${hv.pa[k]}`).join(', '):'';
-            return`<div class="frow"><div class="fi"><div class="rname">Dead Zone · ${near(k)} out</div>${bar(p,'greenbar')}
-            <div class="rdesc">${!ok?'Out of reach of every hive':winter&&n?`${~~p}% · ${n} home for winter`:n?`${~~p}% · about ${Math.ceil((100-p)/(n*rate))} days left${from}`:`${~~p}% restored`}</div></div>
-            <div class="fs">${ok?mini('pa',k).replace('</button><button','</button><b>'+n+'</b><button'):''}</div></div>`;}).join('');
+        // the player sets how many bees heal (Dylan 12-12); they spread over the dead zones in reach on their own
+        const rate=PA_RATE*(owns('poll2')?1.2:1);
+        h+=`<div class="row"><div class="row-top"><span class="rname">${H().name} sends</span><span class="rnum">${G.pollN||0}</span></div>
+          <div class="rdesc">${winter?'Resting at home for winter.':`${pollTotal()} out now${(G.pollN||0)>pollTotal()?' (no more room in reach)':''}`}</div>${steps('pa','')}</div>`;
+        dz.sort((a,b)=>isPrio(b)-isPrio(a)||paTotal(b)-paTotal(a)||(G.restore[b]||0)-(G.restore[a]||0)||near(a)-near(b));
+        const far=dz.filter(k=>!reach(k)).length;
+        h+=dz.filter(k=>reach(k)).map(k=>{const p=G.restore[k]||0,n=paTotal(k);
+            return`<div class="frow"><div class="fi"><div class="rname">Dead Zone · ${near(k)} out${isPrio(k)?' · <span class="lvtag">Priority</span>':''}</div>${bar(p,'greenbar')}
+            <div class="rdesc">${n?`${~~p}% · ${n} pollinator${n===1?'':'s'} · about ${Math.ceil((100-p)/(n*rate))} days left`:`${~~p}% restored`}</div></div></div>`;}).join('')||'<p class="hint">No dead zones in reach.</p>';
         if(far)h+=`<div class="kv"><span>Out of reach of every hive</span><b>${far} dead zone${far===1?'':'s'}</b></div>`;
-        h+=`<p class="hint">${winter?'Pollinators rest at home in winter and head back out on the first day of spring.':'Each + sends a bee from the closest hive that can reach the zone. When it is restored they fly home.'}</p>`;
+        h+=`<p class="hint">${winter?'Pollinators rest at home in winter and head back out in spring.':'They go to the dead zones in reach on their own: priority zones first, then the ones closest to done. Tap a dead zone on the Map to make it a priority.'}</p>`;
     }
     h+=`</section>`;
 
@@ -481,7 +482,7 @@ function renderColony(e){
     <div class="seg">${[['auto','Auto'],['b','Brood'],['s','Storage']].map(([v,l])=>btn(l,'newcomb',`data-v="${v}"`,G.newComb===v?'on':'')).join('')}</div>`}
     ${G.qMode==='auto'?'':`<p class="hint">${G.newComb==='auto'?'Auto keeps brood in the middle and honey around the outside, like a real hive. The queen gets about three weeks of room.':G.newComb==='b'?'Every new cell is brood.':'Every new cell is storage.'}</p>`}
     ${total>=maxCells?`<p class="note">${G.deeps<MAX_DEEPS?'Every deep is drawn. Add a deep box on the Supers screen to give the bees room.':'The comb has reached its full size.'}</p>`:''}
-    ${btn('Open the Hive to paint cells','view','data-v="hive"','wide')}
+    ${btn('Look inside the hive','view','data-v="hive"','wide')}
     </section>`;
 
     h+=`<section class="card"><h3>Deepen the cells <span class="sub">level ${lvl} / ${DEEP_CAPS.length-1}</span></h3>`;
@@ -566,8 +567,7 @@ function levelCards(){
 }
 
 function renderHivebar(){
-    document.querySelectorAll('#hivebar [data-a="hmode"]').forEach(b=>b.classList.toggle('on',b.dataset.v===G.hmode));
-    $('hb-hint').textContent=G.qMode==='auto'?'Auto queen is managing the cells · drag to move, tap a cell to inspect':G.hmode==='inspect'?'Drag to move around · tap a cell to inspect it':(G.hmode==='b'?'Drag to paint brood cells (queen lays here)':'Drag to paint storage cells (honey goes here)')+' · two fingers to move';
+    $('hb-hint').textContent='The queen keeps brood in the middle and honey around the outside · drag to move, tap a cell to inspect';
 }
 
 // ── SLIDE-UP PANEL ────────────────────────────────────────────────────────────
@@ -645,7 +645,8 @@ function renderPanel(e){
               (!owns('poll')?`<p class="note warn">${upOpen(upById('poll'))?'Buy Pollinators in Upgrades to heal it.':'Pollinators open in Upgrades at level 3.'}</p>`:
                !paHives(k).length?`<p class="note warn">Out of reach of every hive. Reach grows with hive size.</p>`:
                G.season==='Winter'?`<p class="note">Pollinators rest at home in winter.</p>`:
-               `<div class="row"><div class="row-top"><span class="rname">Pollinators</span><span class="rnum">${n}</span></div><div class="rdesc">From the closest hive that can reach it</div>${steps('pa',`data-k="${k}"`)}</div>`);
+               `<div class="kv"><span>Pollinators here</span><b>${n}</b></div><p class="hint">Pollinators go to the dead zones in reach on their own. Set how many each hive sends in Colony → Land.</p>`)+
+              (owns('poll')?btn(isPrio(k)?'Remove priority':'Make this a priority','prio',`data-k="${k}"`,'wide ghost'):'');
         }else if(t.res){
             const x=G.travel.find(o=>o.k===k&&o.to===curMap().id);
             body=`<p class="desc">${x?`${x.h.name} is on its way here. It settles in ${x.days} day${x.days===1?'':'s'}.`:'A hive is on its way here.'}</p>`;
@@ -662,7 +663,7 @@ function renderPanel(e){
             <div class="kv"><span>Each forager brings</span><b>${y.toFixed(2)} lb nectar/day</b></div>
             <div class="kv"><span>Field is feeding</span><b class="${tileForagers(k)>tileSlots(k)?'bad':''}">${tileForagers(k)} / ${tileSlots(k)} foragers</b></div>`+
             (!ok?`<p class="note warn">Out of range. Your bees reach ${G.frad} hex${G.frad>1?'es':''}; range grows at ${REACH_AT[0]} bees.</p>`:
-            jobAuto('foragers')?`<div class="kv"><span>Foragers here</span><b>${n}</b></div><p class="hint">The hives send their own foragers to the best open fields each day.</p>`:
+            jobAuto('foragers')?`<div class="kv"><span>Foragers here</span><b>${n}</b></div><p class="hint">The hives send their own foragers to the best open fields each day${isPrio(k)?', and here first':''}.</p>${btn(isPrio(k)?'Remove priority':'Make this a priority','prio',`data-k="${k}"`,'wide ghost')}`:
             `<div class="row"><div class="row-top"><span class="rname">Foragers here</span><span class="rnum">${n}</span></div>
              <div class="rdesc">${f1(y*n)} lb nectar/day · ${idle()} idle bees at home</div>${steps('fa',`data-k="${k}"`)}</div>
              ${btn('Recall all','farecall',`data-k="${k}" ${n?'':'disabled'}`,'wide ghost')}`)+

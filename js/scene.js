@@ -258,6 +258,7 @@ class GameScene extends Phaser.Scene{
             }
             else if(!ok){g.fillStyle(0x000000,.45);this.hex(g,x,y,SZ);g.fillPath();}
             else if(d.forage||t.type==='DEAD_ZONE'){g.lineStyle(1.5,0xe09a18,.35);this.hex(g,x,y,SZ-3);g.strokePath();}
+            if(isPrio(k)&&t.type!=='HIVE_BOX'){g.lineStyle(3,0xffe080,.95);this.hex(g,x,y,SZ-4);g.strokePath();g.fillStyle(0xffe080,1);g.fillTriangle(x-4,y-SZ+9,x+4,y-SZ+9,x,y-SZ+15);}   // a priority hex (Dylan 12-12)
             if(t.res){g.lineStyle(2,0xf0b030,.9);g.strokeCircle(x,y,11);g.fillStyle(0xf0b030,.35);g.fillCircle(x,y,6);}
             if(G.placing&&!placeErr(k)){g.fillStyle(0x60e080,.2);this.hex(g,x,y,SZ);g.fillPath();g.lineStyle(3,0x60e080,.95);this.hex(g,x,y,SZ-2);g.strokePath();}
         });

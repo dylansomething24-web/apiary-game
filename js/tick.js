@@ -16,8 +16,6 @@ function tick(){
     G.day++;
     if(G.day>YEAR){
         G.day=1;G.year++;
-        // a new year rolls its own weather (B21 section 5)
-        G.wxType=G.wxNext||rollYearType(G.year);G.wx=makeWeather(G.year,G.wxType);G.wxNext=rollYearType(G.year+1);
     }
     const ns=seasonOf(G.day);
     if(ns!==G.season){
@@ -299,7 +297,6 @@ function threat(){
     const pool=[{w:1,fn:diseasedFlower}];
     if(G.year>=3)pool.push({w:2,fn:varroa});
     if(G.year>=4)pool.push({w:G.day>=DEARTH[0]&&G.day<=DEARTH[1]?6:2,fn:robbing});
-    if(G.season==='Summer'&&wxOn(G.day)==='clear')pool.push({w:1.5,fn:goodWeather});
     if(G.season==='Fall')pool.push({w:1.5,fn:lateBloom});
     if(G.season==='Winter')return;
     let r=Math.random()*pool.reduce((a,b)=>a+b.w,0);
@@ -806,7 +803,6 @@ function yearAhead(){
     if(G.year===3)out.push('Mites will start to show in the brood this year.');
     else if(G.year===4)out.push('Robbers will watch the hives in the summer dry spell. Guards matter now.');
     else if(G.hives.length>=cap){const c=capNext();out.push(c.open?`The yard is full. Room for a ${ordinal(c.to)} hive is open to buy.`:!c.lv?`The yard is full at ${cap}. Buying room for more opens at level 5.`:`The yard is full at ${cap}. Heal ${c.hex-c.healed} more hexes to open room for a ${ordinal(c.to)}.`);}
-    const wx=WX_YEARS[G.wxType];if(wx&&wx.hint)out.push(wx.hint);
     return out.slice(0,3);
 }
 function yearReview(){
@@ -819,7 +815,6 @@ function yearReview(){
     const sw=(G._swarmsLost||0)-(y.swarms||0),dd=(G._hivesLost||0)-(y.dead||0);
     if(sw)list+=row('Swarms lost',sw);
     if(dd)list+=row('Hives lost',dd);
-    list+=row('The weather',WX_YEARS[y.wx||'gentle'].name);
     const ahead=yearAhead();
     list+=`<div class="lv-h" style="margin-top:12px">The year ahead</div>`+ahead.map(t=>`<p class="hint" style="margin:4px 0">${t}</p>`).join('');
     G._ys={honey:G._totH,healed:hx,hives:hiveCount(),swarms:G._swarmsLost||0,dead:G._hivesLost||0,wx:G.wxType};

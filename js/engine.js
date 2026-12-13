@@ -18,7 +18,7 @@ const PROC_EFF=0.75;     // nectar → honey
 const NURSE_CAP=4;       // larvae one nurse can feed
 const LARVA_COST=0.04*LBS;   // lb honey per larva per day
 const ADULT_COST=0.04*LBS,WINTER_COST=0.03*LBS;   // winter is twice as long now (30 days), so it costs half per day
-const FORAGE_K=0.05*LBS;     // nectar per bee per forage point per day (B21: lowered from 0.07)
+const FORAGE_K=0.045*LBS;     // nectar per bee per forage point per day (B21: lowered from 0.07)
 const MAX_COMB_R=9;      // 271 cells (B21: lowered from 12)
 const MAX_CELLS=3*MAX_COMB_R*(MAX_COMB_R+1)+1;
 // deep boxes (B27 section 4): the brood nest is boxes, each 90 cells. A hive draws no more comb than its
@@ -127,12 +127,10 @@ function makeWeather(y,type){
     }
     return out;
 }
-function wxOn(d){return(G.wx&&G.wx[d-1])||'clear';}
-function wxMult(d){
-    d=d||G.day;const w=wxOn(d);
-    if(w==='heat'&&d>=DEARTH[0]&&d<=DEARTH[1])return .5;   // heat in the dry spell is worse
-    return WX[w].m;
-}
+// the changing weather is gone (Dylan 2026-12-12): every day is clear. The bloom seasons stay. The old
+// weather tables are kept above only so older saves still load.
+function wxOn(d){return'clear';}
+function wxMult(d){return 1;}
 // ── HEX MATH (pointy-top axial) ───────────────────────────────────────────────
 const DIRS=[[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
 function h2p(q,r){return{x:SZ*S3*(q+r/2),y:SZ*1.5*r};}
@@ -206,7 +204,7 @@ function makeComb(){
 function makeHive(q,r,name,id){
     return{id,q,r,name,
         bees:15,honey:4,nectar:0,deeps:1,feed:0,nurses:3,processors:2,builders:1,guards:0,
-        fa:{},pa:{},scouts:[],comb:makeComb(),qMode:'normal',newComb:'auto',swarm:0,frad:1,
+        fa:{},pa:{},pollN:0,scouts:[],comb:makeComb(),qMode:'auto',newComb:'auto',swarm:0,frad:1,
         combLvl:0,deepDone:0,_sN:0,deepen:false,_dp:0,_bf:0,_df:0,_low:0,_warn:{},
         _nIn:0,_hIn:0,_born:0,_died:0,_wW:false,_w82:false,_wasLow:false,
         sup:[],_up:false,_sbf:0,_rest:0,_log:[],
@@ -253,10 +251,10 @@ function newState(){
     const o=bindHive(bindMap({
         maps:[hm],mi:0,travel:[],
         boxes:2,shedFound:true,   // two empty deep boxes in the wreck (B27 section 3)
-        wx:makeWeather(1),wxType:'gentle',wxNext:rollYearType(2),
+        wx:null,wxType:'none',wxNext:'none',   // no changing weather (12-12)
         _ys:{honey:0,healed:0,hives:1,swarms:0,dead:0,wx:'gentle'},_swarmsLost:0,_hivesLost:0,
         _hid:1,
-        hmode:'inspect',
+        hmode:'inspect',prio:{},   // priority hexes Rowan marks on the map, by map id and hex (Dylan 12-12)
         season:'Spring',day:1,year:1,speed:1,
         _nt:30,_totH:0,_peakB:15,_ach:{},
         xp:null,lvl:1,xpBank:0,   // levels and XP (levels.js, B27 section 7); xp is made on first use
@@ -301,6 +299,9 @@ function load(){
         G._hid=Math.max(G._hid||1,...allHives().map(h=>h.id),...G.travel.map(t=>t.h.id));
         G.view='map';G.sel=null;G._dt=0;G.cams={};G.placing=false;
         G.maps.forEach((m,i)=>withMap(i,openFog));
+        // 12-12 simplifying: queens follow the seasons on their own, no painting, pollinators are a count per hive
+        G.hmode='inspect';G.prio=G.prio||{};
+        allHives().concat(G.travel.map(t=>t.h)).forEach(h=>{h.qMode='auto';h.newComb='auto';if(!h.pollN)h.pollN=sum(h.pa||{})+sum(h._paW||{});});
         if(!o.xp)xpBackfill();   // a save from before levels: XP worked out from what it tracked (Dylan 12-06)
         return true;
     }catch(e){console.error(e);return false;}

@@ -89,11 +89,10 @@ T('hive','no splits after the dry spell starts',()=>{__fresh();goTo(SPLIT_LAST);
 T('hive','no splits in fall or winter',()=>{__fresh();fullHive();unlockSplits();goTo(seasonStart('Fall')+1);ok(!canSplit().ok,'fall');goTo(seasonStart('Winter')+1);ok(!canSplit().ok,'winter');});
 T('hive','a split needs a box, a Full hive and room',()=>{__fresh();goTo(60);unlockSplits();ok(!canSplit().ok,'split from a small hive');
     fullHive();G.boxes=0;ok(!canSplit().ok,'split with no box');G.boxes=1;G.capN=1;ok(!canSplit().ok,'split past the limit');G.capN=3;ok(canSplit().ok,canSplit().reason);});
-// playtest 1 (2026-11-27): three splits all starved in bad weather
-T('hive','a spring split survives two weeks of rain (playtest 1)',()=>{
+// playtest 1 (2026-11-27): three splits all starved in bad weather. The weather is gone (12-12); a spring split still has to live.
+T('hive','a spring split lives (playtest 1)',()=>{
     let alive=0;const N=8;
     for(let i=0;i<N;i++){__fresh();goTo(60);fullHive();unlockSplits();ok(doSplit(siteFor()));const sid=G.hives[1].id;
-        for(let d=0;d<14;d++)G.wx[G.day+d-1]='rain';
         days(60,{buy:false});if(allHives().some(h=>h.id===sid))alive++;}   // the split itself is alive (it may have been split again)
     ok(alive>=N-1,`${alive} of ${N} splits lived`);});
 
@@ -182,7 +181,7 @@ T('levels','the level sheet climbs, and past it each level costs 20% more',()=>{
 T('levels','scouting opens at level 2',()=>{__fresh();goTo(10);G.bees=60;const k=Object.keys(G.fog).find(x=>scoutable(x));
     ok(!sendTrip(k,6),'scouted at level 1');G.lvl=2;ok(sendTrip(k,6),'not at level 2');});
 T('levels','the shop opens by level',()=>{__fresh();G.lvl=2;checkShop(true);ok(!upOpen(upById('poll')),'pollinators at 2');
-    G.lvl=3;checkShop(true);ok(upOpen(upById('poll'))&&upOpen(upById('qmodes')),'not at 3');ok(!upOpen(upById('split')),'splits at 3');
+    G.lvl=3;checkShop(true);ok(upOpen(upById('poll')),'not at 3');ok(!upOpen(upById('split')),'splits at 3');
     G.lvl=5;checkShop(true);ok(upOpen(upById('split')),'splits not at 5');ok(!upOpen(upById('a_nurses')),'auto at 5');
     G.lvl=10;checkShop(true);ok(upOpen(upById('a_nurses')),'auto not at 10');ok(!upOpen(upById('swatch')),'swarm watch at 10');G.lvl=11;checkShop(true);ok(upOpen(upById('swatch')),'swarm watch not at 11');});
 T('levels','buying hive room opens at level 5, the Honey House at level 8',()=>{__fresh();const k=G.kp;k.radio=true;k.money=1e5;
@@ -200,3 +199,27 @@ T('levels','an old save carries over, with XP worked out from what it tracked',(
     window.__realSave();const raw=JSON.parse(localStorage.getItem(SK));delete raw.xp;delete raw.lvl;delete raw.xpBank;localStorage.setItem(SK,JSON.stringify(raw));
     ok(load(),'load');eq(G.xp.honey,200,'honey');eq(G.xp.terr,2,'territories');ok(G.xp.heal>=2,'healing');ok(G.xp.bees>0,'bees estimated');
     ok(lvl()>1,'still level 1 with '+xpTotal()+' XP');eq(G.xpBank,xpTotal(),'bank');eq(G.xp.hx['home:'+k0],2,'tile record');});
+
+// ── SIMPLER HIVE (Dylan 2026-12-12): no weather, foragers and pollinators spread themselves, priority hexes,
+// automatic deepening, the queen follows the seasons, no painting, no laying modes
+T('simple','no changing weather: every day flies the same',()=>{__fresh();for(let d=1;d<=YEAR;d++){eq(wxOn(d),'clear','day '+d);eq(wxMult(d),1,'day '+d);}});
+T('simple','foragers go out on their own, and a priority hex gets them first',()=>{__fresh();goTo(20);G.bees=60;
+    days(1);ok(foragerTotal()>0,'no foragers');eq(idle(),0,'idle bees left at home');
+    const ks=Object.keys(G.tiles).filter(k=>inRange(G.tiles[k])&&TD[G.tiles[k].type].forage&&!isMill(k)).sort((a,b)=>tileYield(a)-tileYield(b));
+    const worst=ks[0];ok(worst,'no field');togglePrio(worst);ok(isPrio(worst),'not marked');days(1);ok((G.fa[worst]||0)>0,'priority hex got no foragers');
+    togglePrio(worst);ok(!isPrio(worst),'not cleared');clean();});
+T('simple','a worker added by hand comes from the foragers',()=>{__fresh();goTo(20);G.bees=60;days(1);const f=foragerTotal(),n=G.nurses;
+    ACT.role({r:'nurses',d:'3'});eq(G.nurses,n+3,'nurses');eq(foragerTotal(),f-3,'foragers');ok(occupied()<=G.bees,'over-assigned');});
+T('simple','pollinators: set a count and they go to dead zones in reach, priority first, home in winter',()=>{__fresh();goTo(20);G.up.poll=true;G.bees=80;G.frad=3;
+    const dz=Object.keys(G.tiles).filter(k=>G.tiles[k].type==='DEAD_ZONE'&&inRange(G.tiles[k]));ok(dz.length>=2,'need two dead zones');
+    ACT.pa({d:'15'});eq(G.pollN,15,'count');eq(pollTotal(),15,'placed');ok(Object.values(G.pa).every(v=>v<=PA_TILE),'over the zone limit');
+    const last=dz.sort((a,b)=>(G.pa[a]||0)-(G.pa[b]||0))[0];ACT.prio({k:last});ok((G.pa[last]||0)>0,'priority zone empty');
+    goTo(seasonStart('Winter')+1);planJobs();eq(pollTotal(),0,'pollinators out in winter');eq(G.pollN,15,'count forgotten');clean();});
+T('simple','deepening starts on its own once the boxes are full',()=>{__fresh();goTo(60);fullHive();G.combLvl=0;G.deepen=false;planJobs();
+    ok(!nextFrontier(),'comb not full');ok(G.deepen,'not deepening');});
+T('simple','the queen follows the seasons; no laying modes, painting or auto-queen in the shop',()=>{__fresh();eq(H().qMode,'auto','queen');
+    ['qmodes','a_queen','a_deep','a_foragers'].forEach(id=>ok(!upById(id),id+' still in the shop'));ok(owns('a_queen')&&jobAuto('foragers')&&owns('a_deep'),'not always on');
+    goTo(60);fullHive();unlockSplits();ok(doSplit(siteFor()),'split');eq(G.hives[1].qMode,'auto','split queen');});
+T('simple','an old save: queens go auto and pollinators become a count',()=>{__fresh();goTo(60);H().qMode='normal';H().pa={'9,9':4};H().pollN=0;
+    window.__realSave();ok(load(),'load');eq(H().qMode,'auto','queen');eq(H().pollN,4,'pollinator count');eq(G.hmode,'inspect','painting');});
+

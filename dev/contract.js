@@ -10,7 +10,6 @@ window.__contract=function(){
     if(!(int(G.day)&&G.day>=1&&G.day<=YEAR))P('fail','clock.day',`day ${G.day} is outside 1..${YEAR}`);
     if(G.season!==seasonOf(G.day))P('fail','clock.season',`season ${G.season} but day ${G.day} is ${seasonOf(G.day)}`);
     if(!(int(G.year)&&G.year>=1))P('fail','clock.year',`year ${G.year}`);
-    if(!(Array.isArray(G.wx)&&G.wx.length===YEAR))P('fail','clock.weather',`weather has ${G.wx&&G.wx.length} days, needs ${YEAR}`);
     // ── supplies
     if(!(int(G.boxes)&&G.boxes>=0))P('fail','supply.boxes',`boxes ${G.boxes}`);
     if(G.kp){
